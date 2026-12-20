@@ -46,9 +46,15 @@ capabilities, decide direct-play vs. transcode, and tell the user which one
 happened and why. Where a capability is genuinely ambiguous — DTS on LG, for
 example — assume the conservative answer and say so.
 
-### G4 — Generic, not a media server
-The unit of work is a *file*, not a library. No database, no metadata scraping,
-no artwork, no user accounts. Bounded scope that can be finished.
+### G4 — A library you can actually browse
+The user has a folder of files with no useful names. StreamCast turns it into
+a poster grid with descriptions, genres, ratings, and IMDb links — matched via
+TMDB and TVmaze — and lets them organise it into collections. This is what
+makes the app pleasant to use daily; a file browser is not.
+
+The library layer is deliberately bounded: it indexes and presents local
+files. It does not stream remote content, and it does not reimplement
+Jellyfin's account and sync systems. See [`LIBRARY.md`](LIBRARY.md).
 
 ### G5 — Open and forkable
 MIT license, no proprietary SDKs, no required cloud services, no telemetry by
@@ -56,8 +62,12 @@ default. Built on public standards (UPnP AV, Google Cast v2, AirPlay) and
 `ffmpeg`.
 
 ### G6 — Runs on the user's own hardware
-Primary target is macOS (VideoToolbox hardware encoding), but the core must be
-portable. Linux and Windows are supported targets, not afterthoughts.
+**Windows is the primary target.** The binary runs natively — not in a
+container — because SSDP and mDNS multicast do not survive Docker's bridge
+network on Docker Desktop for Windows, and multicast discovery is exactly how
+Samsung TVs are found. macOS and Linux remain supported, but Windows-specific
+behaviour is designed in rather than retrofitted. See
+[`WINDOWS.md`](WINDOWS.md).
 
 ### G7 — Knows the quirks
 The difference between "it usually works" and "it works" is knowing that
@@ -79,7 +89,10 @@ so scope creep can be rejected with a citation.
 
 | Non-goal | Why |
 |---|---|
-| Media-server features (library DB, metadata scraping, artwork, watch history, multi-user profiles, parental controls) | This is a *sender*, not a library manager. That is Jellyfin's job, and doing it badly is worse than not doing it. |
+| Multi-user accounts with separate libraries, watch state, or parental controls | This is a single-user, self-hosted tool. Jellyfin does this properly; duplicating it adds enormous surface for little value. |
+| Syncing watch state between devices or installations | Requires a server and an account — the same reason as above. |
+| Streaming remote content (IPTV, live streams, YouTube) | This is still a *local* library. Casting a plain `http(s)://` URL to a device is in scope and cheap; building a remote-content pipeline is a separate product. |
+| Subtitle downloading and matching | A real feature, but a large separate subsystem. Sidecar and embedded subtitles are handled by the casting layer. |
 | Screen mirroring (Miracast/WFD, screen capture, live desktop) | Different product. Live streaming of a display is a separate technical domain from sending a file. |
 | Live camera / webcam streaming to TV | Same reason. |
 | DRM playback (Widevine, PlayReady) | Out of scope and legally fraught. StreamCast plays files the user already has. |
@@ -91,6 +104,7 @@ so scope creep can be rejected with a citation.
 | Multi-room synchronized playback | Requires precise clock sync across renderers — a research-grade problem. |
 | Account-based remote access over the internet | Security surface is enormous. LAN only for v1. |
 | "Universal" support for every device imaginable | Generic ≠ universal. Cover DLNA broadly and Cast; make adding protocols easy. |
+| Docker as the primary deployment | On Docker Desktop for Windows, multicast does not cross the bridge, and multicast discovery is exactly how Samsung TVs are found. Native binary is the recommended path. See [ADR-019](DECISIONS.md#adr-019-native-windows-binary-not-docker). |
 
 ## 4. Users
 
@@ -108,33 +122,46 @@ Wants to cast from a laptop in the same room. Uses the web UI.
 
 ## 5. Core user journeys
 
-### J1 — Cast a local file to a TV (the 90% path)
+### J1 — Browse the library and cast to a TV (the 90% path)
 
 ```
 1. User runs:  streamcast
-   (or: streamcast cast ~/Movies/film.mkv)
-2. StreamCast discovers renderers on the LAN and lists them.
-3. User picks a file (file picker / path argument / drag into web UI).
-4. StreamCast probes the file, asks the TV what it accepts, and decides:
+2. StreamCast starts, scans the configured media roots, and opens the
+   library: a poster grid of movies and series, with artwork, descriptions,
+   genres, and IMDb links.
+3. StreamCast discovers renderers on the LAN and lists them.
+4. User picks an item (click a poster, or drag one onto a device).
+5. StreamCast probes the file, asks the TV what it accepts, and decides:
        direct play  (copy bytes, TV decodes)
    or   transcode   (ffmpeg converts to something the TV accepts)
-5. StreamCast serves the file over HTTP on the LAN and tells the TV the URL.
-6. TV plays. StreamCast shows the seek bar and transport controls.
-7. User pauses, seeks, or stops. StreamCast relays it to the TV.
+6. StreamCast serves the file over HTTP on the LAN and tells the TV the URL.
+7. TV plays. StreamCast shows the seek bar and transport controls.
+8. User pauses, seeks, or stops. StreamCast relays it to the TV.
+9. Watch state and the resume position are remembered.
 ```
 
 **Acceptance:** works with a Samsung Tizen TV (2015+) and an LG webOS TV
-(2014+), from a macOS, Linux, or Windows host, for H.264/AAC and HEVC/AAC MP4
-and MKV files, with seek.
+(2014+), from a Windows, macOS, or Linux host, for H.264/AAC and HEVC/AAC MP4
+and MKV files, with seek. The library shows artwork and descriptions fetched
+from TMDB and TVmaze.
+
+### J1b — Cast a single file directly (the quick path)
+
+```
+streamcast cast "D:\Movies\Arrival (2016).mkv" --device "Living Room"
+```
+
+The library is the default experience, but a direct path is a first-class
+alternative for someone who already knows what they want.
 
 ### J2 — Play an incompatible file
 
 ```
 User picks film.mkv with DTS-HD audio on a Samsung TV.
 StreamCast reports: "This TV cannot decode DTS-HD. Transcoding audio to AC-3."
-User confirms. StreamCast transcodes on the fly (VideoToolbox for video if
-needed, native AAC/AC-3 for audio) and casts. Video passes through untouched
-if the TV accepts the video codec.
+User confirms. StreamCast transcodes on the fly (NVENC/QSV/AMF or
+VideoToolbox for video if needed, native AAC/AC-3 for audio) and casts.
+Video passes through untouched if the TV accepts the video codec.
 ```
 
 **Acceptance:** the TV plays the file with audio. The user is told before and
@@ -156,18 +183,46 @@ User stops → StreamCast sends Stop and tears down the server session.
 remote is used instead, StreamCast's UI reflects the change (polling +
 GENA events where supported).
 
-### J4 — Browse the library
+### J4 — Organise the catalog
 
 ```
-StreamCast serves a local web UI (browser on the same machine, or on the LAN
-if enabled). User sees folders, filters to video, previews, clicks "Play" and
-picks a target TV.
+User opens the Library tab. Movies and series are shown as a poster grid
+with artwork, descriptions, genres, ratings, and IMDb links.
+
+User right-clicks a title -> "Add to collection" -> creates "Friday night".
+The collection appears in a Collections view, alongside the items.
+
+User creates an auto-collection: "Sci-fi, last 5 years" -- evaluated live.
 ```
 
-**Acceptance:** the UI can list, filter, and launch playback. It is usable on a
-phone. It is not a media-server UI — no artwork, no metadata scraping.
+**Acceptance:** the user can create, rename, reorder, and delete
+collections of movies and series; collections may contain items from any
+library and an item may be in several. Auto-collections are saved filters.
 
-### J5 — Script it
+### J5 — Search and filter
+
+```
+User types "arrival" in the search box. Results show the 2016 film and the
+1997 one, with artwork. Typing an actor's name also surfaces films they
+appear in.
+
+The user filters by genre, year, resolution, and watched state.
+```
+
+**Acceptance:** search is fast (FTS5 over the local index) and also queries
+TMDB for people.
+
+### J6 — Resume watching
+
+```
+User stops a film halfway. Later, the "Continue watching" row shows it with
+a progress bar. Clicking it resumes from that position.
+```
+
+**Acceptance:** the resume position survives a restart of StreamCast. Marking
+an item watched is possible and reversible.
+
+### J7 — Script it
 
 ```
 streamcast devices --json
@@ -212,7 +267,7 @@ Numbering is `FR-<area>-<n>`. "Must" = v1 release blocker.
 | FR-SRV-6 | **Must** bind the media server to the LAN interface the TV can actually reach, and advertise a URL using that interface's address. |
 | FR-SRV-7 | **Must** include the DLNA request headers `transferMode.dlna.org: Streaming` and `contentFeatures.dlna.org` with a correct profile. |
 | FR-SRV-8 | **Must** expose each cast session under a unique, unguessable path. |
-| FR-SRV-9 | **Must** enforce a per-session allowlist: only files explicitly registered for that session are reachable. No directory traversal, no arbitrary path serving. |
+| FR-SRV-9 | **Must** enforce a per-session allowlist: only files explicitly registered for that session are reachable. No directory traversal, no arbitrary path serving. Resources are addressed by **opaque ID**, never by filename, so that Windows path separators, UNC paths, reserved device names, and URL-encoding issues cannot arise. See [ADR-021](DECISIONS.md#adr-021-resource-urls-use-opaque-ids-never-filenames). |
 | FR-SRV-10 | **Must** tear down session routes when the session ends, so the URL stops working. |
 | FR-SRV-11 | Should | support HTTP `If-Range` and `ETag`/`Last-Modified` so the TV's caching heuristics work correctly. |
 | FR-SRV-12 | Should | emit the `CaptionInfo.sec` HTTP header when a sidecar subtitle is attached, for Samsung compatibility. |
@@ -249,7 +304,7 @@ Numbering is `FR-<area>-<n>`. "Must" = v1 release blocker.
 | FR-TRANS-3 | **Must** classify a delivery mode: **Direct**, **Remux**, **Transcode**, or **Unsupported**, and show it to the user before playback starts. |
 | FR-TRANS-4 | **Must** prefer Direct. Only remux when the container is the problem; only transcode when a codec is the problem. Video bitstreams must not be re-encoded when the TV accepts the video codec. |
 | FR-TRANS-5 | **Must** treat DTS/DTS-HD/DTS:X as **unsupported by default on both Samsung and LG**, and transcode it to AC-3 unless there is positive per-device evidence otherwise. LG's DTS support is per-model-year (absent on all 2020 models, restored on some 2023+), and Samsung has had none since ~2017/18. |
-| FR-TRANS-6 | **Must** use VideoToolbox hardware encoding on macOS (`h264_videotoolbox`, `hevc_videotoolbox`) when a video re-encode is required, with a software fallback. |
+| FR-TRANS-6 | **Must** use hardware encoding when available: NVENC → QSV → AMF on **Windows**, `h264_videotoolbox`/`hevc_videotoolbox` on macOS, with a `libx264`/`libx265` software fallback. A hardware encoder that fails at runtime must fall back rather than abort the cast. |
 | FR-TRANS-7 | **Must** never transcode video when only the audio track is unsupported — re-encode audio only and copy the video stream. |
 | FR-TRANS-8 | **Must** serve a transcoded stream with an unknown content length via chunked encoding, and support seeking by restarting the transcode at the target offset. |
 | FR-TRANS-9 | **Must** treat UPnP error 701 (transition not available) during Seek as "seek not supported in this mode", and fall back gracefully rather than erroring out. |
@@ -290,28 +345,66 @@ Numbering is `FR-<area>-<n>`. "Must" = v1 release blocker.
 | FR-UI-10 | Should | provide a system tray / menu bar presence on macOS. |
 | FR-UI-11 | Could | ship a native desktop shell (Tauri/Electron) around the web UI. |
 
+### 6.6a Library, metadata, and catalog — FR-LIB
+
+See [`LIBRARY.md`](LIBRARY.md) for the full design.
+
+| ID | Requirement |
+|---|---|
+| FR-LIB-1 | **Must** scan the configured media roots, classify every video file as a movie, an episode, or an unknown, and **never silently drop a file**. |
+| FR-LIB-2 | **Must** detect series, seasons, and episodes from the directory structure and filename patterns (`S01E02`, `S01.E02`, `Season 1`, numeric season folders, `Specials`). |
+| FR-LIB-3 | **Must** maintain a local **SQLite** index of the library, with schema migrations applied automatically. |
+| FR-LIB-4 | **Must** support incremental rescans: an unchanged file (same size and mtime) is not re-probed. |
+| FR-LIB-5 | **Must** fetch metadata from **TMDB** (movies, series, seasons, episodes, people) and **TVmaze** (series, episodes, cast, images), with the provider configurable per media type. |
+| FR-LIB-6 | **Must** work with **no TMDB API key**: TV still matches via TVmaze, and movies fall back to filename-derived metadata. The app must never refuse to start. |
+| FR-LIB-7 | **Must** store the user's TMDB key locally and never transmit it anywhere except TMDB. StreamCast must not ship a shared key. |
+| FR-LIB-8 | **Must** match files to entries by cleaning the filename and scoring candidates, using the year as the primary disambiguator. |
+| FR-LIB-9 | **Must** let the user **change a match manually**, and the manual choice must override the automatic one permanently. |
+| FR-LIB-10 | **Must** fetch, cache, and serve artwork locally (posters, fanart, episode stills), with a bounded cache and a generated placeholder for missing images. |
+| FR-LIB-11 | **Must** display the TMDB logo and the notice *"This product uses the TMDB API but is not endorsed or certified by TMDB."* prominently, and the equivalent TVmaze notice. This is a licence condition, not a nicety. |
+| FR-LIB-12 | **Must** support **collections**: user-defined groupings of movies and series, with create, rename, reorder, and delete. An item may be in several collections. |
+| FR-LIB-13 | **Must** support **auto-collections** — saved filters evaluated at browse time. |
+| FR-LIB-14 | **Must** store **watched state** and **resume positions**, surviving a restart. Resume positions must update during playback and be throttled. |
+| FR-LIB-15 | **Must** provide full-text search over the local index (SQLite FTS5), and also query TMDB for people when the query looks like a name. |
+| FR-LIB-16 | **Must** support filtering and sorting by title, year, genre, resolution, added date, and watched state. |
+| FR-LIB-17 | **Must** work **fully offline** once indexed: the catalog is browsable, searchable, and playable with no network. Metadata matching queues and retries with backoff. |
+| FR-LIB-18 | **Must** rate-limit metadata requests per provider (TMDB ~40 req/s, TVmaze 2 req/s) and honour `Retry-After` on `429`. |
+| FR-LIB-19 | **Must** run the scan and the metadata matching in background workers; the UI must stay responsive and show progress. |
+| FR-LIB-20 | **Must** mark an item whose file has disappeared as *missing* rather than deleting it. |
+| FR-LIB-21 | Should | detect multi-version movies (alternate files for one title) and present them as versions of one item. |
+| FR-LIB-22 | Should | detect multi-part movies and play them in sequence. |
+| FR-LIB-23 | Should | show missing episodes in a series, so the user knows what to fetch. |
+| FR-LIB-24 | Could | import watch state from Jellyfin or Plex via their export APIs. |
+
 ### 6.7 Configuration and platform — FR-CFG
 
 | ID | Requirement |
 |---|---|
 | FR-CFG-1 | **Must** read configuration from a file (YAML or TOML) and from environment variables. |
 | FR-CFG-2 | **Must** provide sensible defaults so that `streamcast` with no configuration does something useful immediately. |
-| FR-CFG-3 | **Must** run on macOS, Linux, and Windows. |
+| FR-CFG-3 | **Must** run on **Windows** (the primary target), macOS, and Linux. Windows is a first-class target, not a port — see [`WINDOWS.md`](WINDOWS.md) and [ADR-020](DECISIONS.md#adr-020-windows-is-the-primary-platform-not-just-a-port). |
 | FR-CFG-4 | **Must** require only `ffmpeg`/`ffprobe` as an external runtime dependency (installed separately, detected at startup, with a clear error if missing). |
 | FR-CFG-5 | **Must** ship as a single static binary per platform (Go and Rust both allow this). |
 | FR-CFG-6 | Should | detect the LAN IP and offer a `--host` override for multi-homed machines. |
-| FR-CFG-7 | Should | support a `--port` for the media server and web UI. |
-| FR-CFG-8 | Could | install as a system service / launch agent. |
+| FR-CFG-7 | Should | support a `--port` for the media server and web UI. On Windows this must default to a **fixed, documented port** so the firewall rule can be written once. |
+| FR-CFG-8 | Could | install as a system service / launch agent. On Windows this means a Windows Service that starts at boot. |
+| FR-CFG-9 | **Must** provide a `streamcast doctor` command that preflights the environment — ffmpeg, encoders, network profile, SSDP service conflict, firewall rule, and LAN reachability — and prints copy-pasteable fixes. |
+| FR-CFG-10 | **Must** handle Windows paths correctly: drive letters, UNC paths (`\\NAS\share`), reserved device names, long paths, and case-insensitivity. |
+| FR-CFG-11 | **Must** report a Windows file-sharing violation (a file open in another program) as a distinct, actionable error rather than a generic I/O failure. |
+| FR-CFG-12 | **Must** require **no administrator privileges** for normal operation. Firewall and service setup are one-time steps the doctor reports, not steps the app performs silently. |
+| FR-CFG-13 | Should | support running as a Windows Service with a least-privilege account. |
+| FR-CFG-14 | Could | ship a Docker image. **Caveat:** on Docker Desktop for Windows, multicast discovery does not cross the bridge — manual device entry is required. See [ADR-019](DECISIONS.md#adr-019-native-windows-binary-not-docker). |
 
 ### 6.8 Privacy and telemetry — FR-PRIV
 
 | ID | Requirement |
 |---|---|
 | FR-PRIV-1 | **Must** perform no telemetry. No analytics, no crash reporting, no phone-home of any kind. |
-| FR-PRIV-2 | **Must** not require an account, sign-in, or API key for any core function. |
-| FR-PRIV-3 | **Must** not fetch anything from the internet as part of normal operation. |
-| FR-PRIV-4 | **Must** keep all state local to the machine. |
-| FR-PRIV-5 | Should | allow optional, explicitly-disabled-by-default anonymous crash reports. |
+| FR-PRIV-2 | **Must** not require an account or sign-in. A TMDB API key is optional — without it the app still works, with reduced metadata coverage. |
+| FR-PRIV-3 | **Must** only contact TMDB and TVmaze for metadata, and only when the metadata provider is enabled. No other outbound requests during normal operation. |
+| FR-PRIV-4 | **Must** keep all state local to the machine: the index, the artwork cache, the transcode cache, and watch state. |
+| FR-PRIV-5 | **Must** never send file paths, filenames, or watch history to TMDB or TVmaze. Only the cleaned title and the year are sent as a search query — the minimum needed to find a match. |
+| FR-PRIV-6 | Should | allow optional, explicitly-disabled-by-default anonymous crash reports. |
 
 ## 7. Non-functional requirements
 
@@ -347,6 +440,19 @@ Numbering is `FR-<area>-<n>`. "Must" = v1 release blocker.
 
 See [`DEVICE-COMPATIBILITY.md`](DEVICE-COMPATIBILITY.md) for the detailed
 capability matrices.
+
+### 8.1 Host platform support
+
+| Host | Status | Notes |
+|---|---|---|
+| **Windows** | **Primary** | Native binary. See [`WINDOWS.md`](WINDOWS.md). Hardware encoding via NVENC / QSV / AMF. |
+| macOS | Supported | VideoToolbox hardware encoding. |
+| Linux | Supported | NVENC / QSV / VAAPI. Docker works here with `network_mode: host`. |
+
+**A note on the sender's own network:** Samsung TVs reject connections from
+other subnets and VLANs entirely, and this is not fixable by relaying SSDP.
+StreamCast and the TV must be on the same subnet. This is normal for a home
+network but worth documenting.
 
 ## 9. Success criteria
 

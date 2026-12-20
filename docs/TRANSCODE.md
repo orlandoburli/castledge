@@ -268,6 +268,9 @@ ffmpeg -hwaccel videotoolbox -hwaccel_output_format videotoolbox_vld \
 
 | Platform | Video | Notes |
 |---|---|---|
+| **Windows + NVIDIA** | `h264_nvenc`, `hevc_nvenc` | Primary Windows path. Also `av1_nvenc` on newer cards. |
+| **Windows + Intel** | `h264_qsv`, `hevc_qsv` | Needs the Intel driver; `libvpl`/`oneVPL` in newer FFmpeg builds. |
+| **Windows + AMD** | `h264_amf`, `hevc_amf` | Needs the AMD driver (`amfrt64.dll`). |
 | macOS, Apple silicon | `h264_videotoolbox`, `hevc_videotoolbox` | Hardware media engine. `-q:v 50–70`; `-q:v` unavailable on some Intel. |
 | macOS, Intel 2017+ | `h264_videotoolbox`, `hevc_videotoolbox` | |
 | macOS, Intel 2011–2016 | `h264_videotoolbox` | H.264 only |
@@ -276,8 +279,61 @@ ffmpeg -hwaccel videotoolbox -hwaccel_output_format videotoolbox_vld \
 | Linux + AMD | `h264_vaapi`, `hevc_vaapi` | |
 | Any | `libx264`, `libx265` | Portable fallback. `libx265` for quality, `libx264` for compatibility. |
 
+**Windows preference order:** NVENC → QSV → AMF → `libx264`. There is **no
+VideoToolbox equivalent on Windows**; `h264_mf` (Media Foundation) is
+available everywhere but is lower quality and less flexible, so it is not in
+the preference list.
+
 **Detection:** probe `ffmpeg -encoders` at startup, cache the result, and
 select in preference order. Allow a config override.
+
+```powershell
+# Windows
+ffmpeg -hide_banner -encoders | Select-String "nvenc|qsv|amf|vaapi"
+```
+
+```bash
+# Unix
+ffmpeg -hide_banner -encoders | grep -E "nvenc|qsv|amf|vaapi|videotoolbox"
+```
+
+**A hardware encoder can disappear at runtime.** A driver update can remove
+NVENC support mid-session. The pipeline must detect the encoder failing and
+fall back to `libx264` rather than aborting the cast.
+
+**Windows caveat — the "full" ffmpeg build.** The "essentials" builds omit
+hardware encoders. Use the gyan.dev or BtbN full/GPL build. See
+[`WINDOWS.md` §4](WINDOWS.md#4-ffmpeg-on-windows).
+
+**Windows caveat — NVENC in a container.** NVENC inside a container requires
+the NVIDIA Container Toolkit to inject the driver libraries. Another reason
+to run natively on Windows.
+
+### 4.1 Process management and file locking on Windows
+
+Windows has no POSIX process groups, so the process-lifecycle rules differ:
+
+| Rule | Reason |
+|---|---|
+| Always `Wait()` on the process | A killed process lingers as a handle until waited. Leaked handles are worse on Windows. |
+| `Process.Kill()` does not kill children | No process-group semantics. ffmpeg rarely spawns children, but the code must not assume POSIX behaviour. |
+| Use `taskkill /T /F /PID <pid>` as a fallback | Kills the tree when one exists. |
+
+**File locking is a common real-world failure.** On Windows, a file open in
+another program cannot be opened by ffmpeg — the error is *"The process cannot
+access the file because it is being used by another process."* The file may be
+open in VLC, or still downloading.
+
+1. Distinguish a **sharing violation** from a parse error, and report it
+   plainly: *"This file is open in another program. Close it and try again."*
+2. `ffprobe` fails the same way — a probe failure must not be reported as
+   "unsupported format".
+3. **Do not hold the source file open for the whole session.** Open, read the
+   range, close. This narrows the window during which StreamCast blocks other
+   software, and means StreamCast is not what prevents the user from deleting
+   the file.
+
+See [`WINDOWS.md` §6](WINDOWS.md#6-file-locking--a-common-windows-failure).
 
 **Quality caveat:** at equal bitrate, VideoToolbox output is typically worse
 than `libx264`/`libx265` at the same settings — the hardware encoder has

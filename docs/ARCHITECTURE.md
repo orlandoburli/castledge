@@ -28,6 +28,16 @@
 6. **No hidden state.** No database, no daemon requirement, no background
    service. Run it, use it, stop it.
 
+7. **Native Windows first.** Windows is the primary deployment target. The
+   binary runs natively — not in a container — because SSDP and mDNS
+   multicast do not survive Docker's bridge network on Docker Desktop for
+   Windows. See [`WINDOWS.md`](WINDOWS.md).
+
+8. **Open URLs, not paths.** The media server addresses resources by opaque
+   ID (`/m/<token>/<id>`), never by filename. This sidesteps URL encoding,
+   Windows path separators, UNC paths, reserved device names, and traversal
+   bugs in one decision.
+
 ## 2. System overview
 
 ```
@@ -59,7 +69,13 @@
 │  │ Media Server│◄───────────┤  Transcode     │          │ ├─────────┤ ││
 │  │  HTTP +     │            │  Pipeline      │          │ │ AirPlay │ ││
 │  │  Range      │            │  ffmpeg        │          │ └─────────┘ ││
-│  └─────────────┘            └────────────────┘          └─────────────┘│
+│  └──────▲──────┘            └───────▲────────┘          └─────────────┘│
+│         │                           │                                │
+│  ┌──────┴───────────────────────────┴──────────────────────────┐     │
+│  │  Library                                                   │     │
+│  │   scanner → index (SQLite) → metadata → artwork             │     │
+│  │   libraries · collections · watch state · search            │     │
+│  └─────────────────────────────────────────────────────────────┘     │
 └──────────────────────────────────────────────────────────────────────┘
             │                                              │
             │  HTTP GET (Range)                           │  SOAP / TLS
@@ -85,6 +101,22 @@
 **Key design decision:** identity is the UDN for DLNA and the Cast device ID
 for Cast. A device that answers to both is merged into one `Device` with a
 primary adapter and a list of alternates. Never key by IP.
+
+#### 3.1.1 Platform-specific socket behaviour
+
+The SSDP socket is the most platform-sensitive part of the codebase.
+
+| Platform | Behaviour | Requirement |
+|---|---|---|
+| **Windows** | Multicast datagrams are delivered to **every** socket bound to the group+port on the same interface — better than Linux, where only one socket receives each datagram. | Set `SO_REUSEADDR` before `bind()`. Bind to the **specific interface address**, not the wildcard, to avoid conflicting with the Windows SSDP Discovery Service. |
+| **Windows** | The built-in *SSDP Discovery* service binds UDP 1900 and **drains** NOTIFY messages. | Detect the conflict at startup and print the exact remediation command. |
+| **Linux** | Only one socket per (group, port) receives a given datagram. | `SO_REUSEPORT` is required for a second listener. |
+| **macOS** | `SO_REUSEPORT` required for multiple listeners. | |
+
+These differences are why the socket code lives behind a small platform
+interface rather than being written inline. See
+[`WINDOWS.md` §2](WINDOWS.md#2-discovery-on-windows) and
+[ADR-019](DECISIONS.md#adr-019-native-windows-binary-not-docker).
 
 ### 3.2 `protocol` (adapters)
 
@@ -240,7 +272,29 @@ User picks (file, device)
   Adapter.Stop ─► session teardown ─► kill ffmpeg ─► release routes
 ```
 
-### 3.7 `ui` (web) and `cli`
+### 3.7 `library` (scan, index, metadata)
+
+**Responsibility:** turn folders of files into a browsable, searchable catalog.
+
+| Component | Detail |
+|---|---|
+| `scanner` | Walks the configured roots, honouring exclude patterns. Never drops a file. |
+| `naming` | Episode/season regex, title cleaning, year extraction, series detection from directory structure. |
+| `db` | The SQLite index. Schema migrations applied at startup. Pure-Go driver, no cgo. |
+| `index` | Incremental upsert keyed by (path, size, mtime). Parallel `ffprobe` worker pool. |
+| `metadata` | Provider clients (TMDB, TVmaze) behind one interface, with a shared token-bucket rate limiter. |
+| `matcher` | Cleans the filename, queries the providers, scores the candidates, applies a confidence threshold. |
+| `artwork` | Downloads and caches images on disk, hash-keyed. Bounded by an LRU cap. |
+| `collections` | User-defined groupings and saved filters (auto-collections). |
+| `userstate` | Watched flags and resume positions. |
+
+The scan and the metadata match are **separate stages**: a scan populates the
+catalog immediately with filename-derived data so the user can browse right
+away, and matching enriches it progressively in the background.
+
+See [`LIBRARY.md`](LIBRARY.md).
+
+### 3.8 `ui` (web) and `cli`
 
 - **`web`** — a local HTTP server exposing a REST API plus an SSE event stream.
   The frontend is a static bundle (vanilla TS or a light framework), served from

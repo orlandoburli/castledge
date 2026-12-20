@@ -107,6 +107,36 @@ that only probes will find no Samsung TVs.
    single most likely "it just doesn't work" bug — see the rclone regression
    in §2.1.4.
 
+##### Platform notes
+
+**Windows.** Set `SO_REUSEADDR` before `bind()` and bind to the **specific
+interface address**, not the wildcard. Windows delivers a multicast datagram
+to *every* socket bound to the group and port on that interface, so
+`SO_REUSEADDR` is what allows a second listener to coexist.
+
+**Windows — the SSDP Discovery Service.** Windows ships a service that binds
+UDP 1900 and **drains** the NOTIFY messages:
+
+> "Windows already runs its own SSDP Discovery service. This service 'drains'
+> all the Notify messages and therefore you will never see the message in
+> your own discovery service."
+> — [`pkapteijn/samsungtv-rc`](https://github.com/pkapteijn/samsungtv-rc)
+
+Since NOTIFY is the primary discovery path for Samsung, this service must be
+detected and reported. StreamCast checks at startup whether UDP 1900 is held
+by another process and, if so, prints the exact remediation:
+
+```powershell
+Stop-Service -Name SSDPDiscovery
+Set-Service -Name SSDPDiscovery -StartupType Manual
+```
+
+It must **not** require administrator rights for normal operation — this is a
+one-time setup step reported by `streamcast doctor`.
+
+**Linux.** Only one socket per (group, port) receives each datagram, so a
+second listener needs `SO_REUSEPORT`. **macOS** likewise.
+
 #### 2.1.2 Search targets
 
 ```text

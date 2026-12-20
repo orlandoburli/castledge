@@ -151,6 +151,52 @@ way to add authentication to these protocols without breaking the devices.
 - The Cast TLS certificate is self-signed; verify the protocol, not the
   certificate chain. This is inherent to Cast.
 
+### 2.7 Windows Firewall
+
+On Windows the firewall is not an afterthought — it is the most common reason
+a cast silently fails, because the TV's fetch of the media URL is an
+**inbound** connection to this machine.
+
+**Required rules:**
+
+| Rule | Direction | Port | Why |
+|---|---|---|---|
+| SSDP discovery | Inbound | UDP 1900 | To receive NOTIFY and M-SEARCH replies |
+| Media server | Inbound | TCP \<port\> | The TV connects back to fetch the file |
+
+Windows also blocks *inbound responses to outbound traffic* by default. SSDP
+M-SEARCH responses are unicast replies to an outbound packet; without the
+"allow unicast response to multicast" rule enabled, those replies are
+silently dropped.
+
+**Controls:**
+
+- The rules are scoped to the **Private** network profile. StreamCast must
+  detect the current profile and warn if the machine is on Public.
+- Rules must be added for the **specific application**, not opened for all
+  programs. StreamCast prints the exact `New-NetFirewallRule` command; it does
+  not create rules silently.
+- **No administrator rights are required for normal operation.** The rules
+  are a one-time setup step, reported by `streamcast doctor` as a
+  copy-pasteable command. Demanding elevation would be a significant
+  adoption barrier for a self-hosted tool.
+- The firewall rule must cover the media server's **actual** port. If the
+  port is ephemeral, the rule does not work — so the media server port
+  should default to a fixed, documented value on Windows.
+
+### 2.8 Windows service account
+
+When StreamCast runs as a Windows Service it executes under a service
+account with its own network identity.
+
+- **Prefer a local user account over `LocalSystem`.** Some routers and
+  firewalls treat the LocalSystem identity differently, which can affect
+  multicast and inbound connections.
+- The account needs the "Log on as a service" right and least-privilege
+  file access — only the configured media roots, not the whole disk.
+- Service mode must not widen the firewall rules beyond what the interactive
+  mode needs.
+
 ### 2.7 The TV is not trusted either
 
 A compromised renderer could send hostile responses. The parser hardening in

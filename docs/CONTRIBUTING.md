@@ -46,6 +46,7 @@ internal/
   media/                 HTTP media server, ranges, sources, sessions
   capability/            ffprobe wrapper, device profiles, negotiator
   transcode/             ffmpeg pipeline, encoder selection, cache
+  library/               scanner, naming, SQLite index, metadata, artwork
   session/               Orchestration: pick → negotiate → cast → control
   ui/                    HTTP API, SSE, static asset serving
   config/                Configuration loading and precedence
@@ -73,6 +74,7 @@ These areas need care. If you touch them, read the linked document first.
 | DLNA quirks | [`PROTOCOLS.md`](PROTOCOLS.md#2-dlna--upnp-av-upnp-av-10) | The fallback chain and the 705 retry are not optional. |
 | Range handling | [`PROTOCOLS.md`](PROTOCOLS.md#5-http-range-semantics) | Must never buffer a whole file. |
 | Negotiation | [`TRANSCODE.md`](TRANSCODE.md) | The "never re-encode video needlessly" rule is enforced by a test. |
+| Library scanning | [`LIBRARY.md`](LIBRARY.md) | Never drop a file. An unmatched file is still playable. |
 | XML parsing | [`SECURITY.md`](SECURITY.md#24-untrusted-device-responses) | Harden against XXE. |
 | Process management | [`TRANSCODE.md`](TRANSCODE.md#33-transcode) | ffmpeg must never be leaked or invoked via a shell. |
 

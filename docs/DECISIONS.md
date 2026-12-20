@@ -169,28 +169,39 @@ artifact is produced. The UI shows progress. The cache makes repeats instant.
 
 ---
 
-## ADR-007: A "sender", not a media server
+## ADR-007: A sender with a library, not a media server
 
-**Status:** Accepted.
+**Status:** Superseded by [ADR-022](DECISIONS.md#adr-022-a-library-manager-is-now-in-scope) —
+retained for history.
 
-**Context.** The user asked for something "generic". The tempting scope is a
-Jellyfin-like media server with a library database, metadata scraping,
-artwork, user accounts, and multi-profile support.
+**Original decision.** The unit of work is a *file*, not a library. No
+database, no metadata scraping, no artwork, no accounts.
 
-**Decision.** The unit of work is a *file*, not a library. No database, no
-metadata scraping, no artwork, no accounts. Files are browsed from configured
-folders on demand.
+**Rationale (at the time).** The media-server feature set is a large,
+separate product with its own maintenance burden, and doing it poorly is
+worse than not doing it. Doing it well means competing with Jellyfin, which
+already does it well and is free. The interesting engineering for this
+project is in protocol correctness, codec negotiation, and hardware
+transcoding — not in a database schema.
 
-**Rationale.** The media-server feature set is a large, separate product with
-its own maintenance burden, and doing it poorly is worse than not doing it.
-Doing it well means competing with Jellyfin, which already does it well and
-is free. The interesting engineering for this project is in protocol
-correctness, codec negotiation, and hardware transcoding — not in a database
-schema.
+**What changed.** The user asked for the library to be the primary
+experience: browse movies and shows with artwork, descriptions, and IMDb
+information, organised into collections. That is the whole *point* of the
+application — not an optional extra.
 
-**Consequences.** The project is small enough to finish and maintain. It does
-not compete with Jellyfin on library management; it complements it. Metadata
-is limited to what `ffprobe` reveals and the filename.
+The original reasoning was sound but addressed the wrong question. The
+competition was never Jellyfin: Jellyfin is a media server for a household
+with many clients and accounts. StreamCast is a *sender* that happens to
+need a decent way to find and organise what it will send to a TV. Those are
+different jobs, and adding a catalog does not turn StreamCast into Jellyfin.
+
+**What does not change.** StreamCast remains:
+
+- A **local** library. It never streams remote content.
+- **Single-user.** No accounts, no per-user libraries, no sync.
+- A **sender**. The library exists to make casting easy, not to be a
+  streaming service.
+
 
 ---
 
@@ -276,6 +287,27 @@ surface. It would also complicate the "no internet required" guarantee.
 users, mitigated by the `diagnose` command producing a paste-ready report.
 Optional, explicitly opt-in crash reports may be added later; they are off by
 default and never include file paths or media names.
+
+**Amendment (2026-12, after ADR-022 added the library layer).** StreamCast
+now contacts TMDB and TVmaze to fetch metadata and artwork. This is **not**
+telemetry — it is the user requesting data from a public API for their own
+library — but it changes the outbound-traffic posture, so the boundary is
+now explicit:
+
+| Allowed | Not allowed |
+|---|---|
+| Search queries to TMDB and TVmaze | Sending file paths or filenames |
+| Fetching metadata and artwork | Sending watch history or playback positions |
+| | Any analytics, crash reporting, or usage data |
+| | Any outbound request other than to TMDB/TVmaze |
+
+**Only the cleaned title and the year are ever sent.** A local file named
+`Alien (1979) 1080p.mkv` produces the query `alien` and the year `1979` —
+never the filename. The metadata providers are contacted only when the
+metadata feature is enabled, and the app is fully functional offline.
+
+The "works with no internet" guarantee is retained: once indexed, the library
+is browsable, searchable, and playable without a network.
 
 ---
 
@@ -499,3 +531,284 @@ entire evening.
 - Because DTS cannot be remuxed to AC-3 (lossy to lossy), the pipeline must
   treat it as an audio *transcode* with the video stream copied — not as a
   container change.
+
+---
+
+## ADR-019: Native Windows binary, not Docker
+
+**Status:** Accepted.
+
+**Context.** The deployment target is a Windows machine, with Docker as a
+possible fallback.
+
+**The problem.** SSDP and mDNS are multicast protocols. Multicast does not
+cross Docker's bridge network:
+
+> "Run the container with `network_mode: host`. Discovery works by multicast,
+> and multicast does not get into a container behind Docker's bridge
+> network." — [beacon networking guide](https://github.com/mihaitom/beacon/blob/main/docs/help/guides/networking.md)
+
+On Windows this is worse than a configuration inconvenience. Docker Desktop on
+Windows runs containers inside **WSL2 behind a NAT network**, and:
+
+> "On Windows Docker Desktop: Containers run in WSL2 (isolated NAT network);
+> Multicast from your LAN doesn't cross into the container."
+
+And host networking itself is not available by default:
+
+> "Docker Desktop does not support `--network host` on macOS and Windows.
+> You need to use port mapping and configure your firewall to allow
+> multicast."
+
+Docker Desktop 4.34+ added an opt-in "Enable host networking" setting, off by
+default and still not a full Linux-style host network namespace.
+
+**Decision.** StreamCast ships as a **native Windows executable** and is the
+recommended deployment. Docker is supported for the media-serving and
+transcode components on **Linux** hosts (where `network_mode: host` works),
+but is not the recommended path on Windows.
+
+**Rationale.** The user asked for a Windows host. On Windows, the container
+path costs full multicast discovery — which is exactly the mechanism that
+finds Samsung TVs — and buys nothing in return. A native binary also avoids:
+WSL2 path translation, a second NAT layer between the TV and the media
+server, and the "the TV can reach the container but not the host" class of
+advertised-IP bugs.
+
+**Consequences.**
+
+- Windows is a **first-class target**, not a port. The SSDP socket, path
+  handling, process management, and firewall interactions all get Windows-
+  specific treatment ([`WINDOWS.md`](WINDOWS.md)).
+- Manual device entry by URL is a **required** feature, not a nicety — it is
+  the only reliable path in a container, and the escape hatch when multicast
+  is blocked by a router or a firewall.
+- The advertised media URL must be the **host's** LAN address, never the
+  container's bridge address. This is why `--host` exists.
+- Docker documentation is provided but marked as the secondary path.
+- A `streamcast doctor` command ships with the app to diagnose exactly these
+  conditions.
+
+**Revisit if:** Docker Desktop's host networking matures to be equivalent on
+Windows, or a Windows-native multicast relay becomes practical.
+
+---
+
+## ADR-020: Windows is the primary platform, not just a port
+
+**Status:** Accepted.
+
+**Context.** StreamCast could be built for macOS first with Windows added
+later, or the reverse.
+
+**Decision.** Windows is the **primary** target. The ordering of the roadmap
+reflects this: the Windows-specific work (socket options, path handling,
+process management, firewall diagnosis, service mode) lands in Phase 1, not
+as a later "port it" phase.
+
+**Rationale.** The deployment reality determines which edge cases get
+designed in rather than patched in. Three Windows-specific issues are
+*architectural*, not cosmetic:
+
+1. **The SSDP Discovery Service conflict** — Windows ships a service that
+   drains the NOTIFY messages that Samsung TVs depend on. This changes the
+   discovery design, not just a config file.
+2. **Multicast socket semantics differ from Linux** — Windows delivers
+   multicast to every socket in the group, which changes how the socket layer
+   is written.
+3. **The firewall is a first-class failure mode** — an inbound rule is
+   required for the TV to fetch the file, and its absence is silent from the
+   app's point of view.
+
+**Consequences.**
+
+- The setup experience includes a `streamcast doctor` preflight that checks
+  the SSDP service, the network profile, the firewall rule, and LAN
+  reachability — the four things that actually break on Windows.
+- **No administrator privileges are required for normal operation.** The
+  firewall rule and the service stop are one-time steps that the doctor
+  prints as copy-pasteable commands. Requiring elevation would be a
+  significant adoption barrier for a self-hosted tool.
+- Service mode (start at boot, run without a logged-in user) is in scope.
+- macOS and Linux remain supported, but Windows-specific behaviours are not
+  retrofitted onto them — the platform layer is explicit.
+
+---
+
+## ADR-021: Resource URLs use opaque IDs, never filenames
+
+**Status:** Accepted.
+
+**Context.** The media server could address resources by filename
+(`/m/session/Arrival.mkv`) or by an opaque ID (`/m/session/r7f2a91`).
+
+**Decision.** Resources are addressed by an opaque ID. The filename never
+appears in the URL.
+
+**Rationale.** This one decision removes a whole category of problems:
+
+| Problem | Solved because |
+|---|---|
+| URL encoding of spaces, `#`, `?`, `%` | The ID is hex/alphanumeric |
+| Windows path separators and drive letters | Not in the URL |
+| UNC paths (`\\NAS\share`) | Not in the URL |
+| Windows reserved device names (`CON`, `NUL`, `LPT1`) | Never reaches the filesystem layer |
+| Directory traversal | The ID is not a path at all |
+| Path disclosure to the TV or to a network observer | The ID leaks nothing |
+| Filename case-sensitivity mismatches | The ID is case-insensitive by construction |
+
+**Consequences.** The media server maintains a per-session map from ID to
+resource. That map *is* the allowlist: an ID that is not in the map returns
+404. The session token is 128 bits of randomness; resource IDs need only be
+unguessable within a session and can be short.
+
+This also means one session can serve a transcoded artifact, a sidecar
+subtitle, and a cached file without the URL revealing which.
+
+---
+
+## ADR-022: A library manager is now in scope
+
+**Status:** Accepted (supersedes [ADR-007](DECISIONS.md#adr-007-a-sender-with-a-library-not-a-media-server)).
+
+**Context.** The original spec scoped the project as a sender with no library
+management. The user then clarified the shape they actually want: navigate
+through the video libraries including collections and folders, with movie and
+TV-show information — cover images, descriptions, IMDb information.
+
+This is the primary user journey, not an optional extra.
+
+**Decision.** StreamCast now includes a library layer: scanning and
+classification, a local SQLite index, metadata matching against TMDB and
+TVmaze, artwork caching, collections, watch state, and full-text search.
+
+**Rationale.** A sender that can only accept a filesystem path is a tool for
+people who already know what they want. A sender that shows you *your
+library*, with artwork and descriptions, is a product you open every day. The
+scoping argument in ADR-007 was sound but answered the wrong question: the
+competition is not Jellyfin. Jellyfin is a multi-user media server for a
+household with many clients; StreamCast is a single-user sender that needs a
+good way to choose what to send to a TV. Those are different jobs.
+
+**Consequences.**
+
+- The project grows substantially: a scanner, a matcher, an artwork cache, a
+  schema, and a real UI surface. This is the largest single scope increase
+  in the project's history.
+- The catalogue remains **local** and **single-user**. No accounts, no
+  multi-user libraries, no watch-state sync, no remote streaming. Those stay
+  out of scope.
+- The app now makes **outbound internet requests** for metadata. This
+  changes the privacy posture, so [ADR-011](DECISIONS.md#adr-011-no-telemetry-ever)
+  is amended: telemetry is still prohibited, but metadata lookups are
+  explicitly permitted, and only the cleaned title and year are ever sent.
+  File paths, filenames, and watch history never leave the machine.
+- A TMDB API key becomes necessary for full metadata coverage. The app must
+  still work without one, so it is optional and the key is the user's own.
+- TMDB and TVmaze both require visible attribution. This is a licence
+  condition, not a nicety, and it is a release blocker.
+- SQLite is used, via a **pure-Go** driver, to keep the single static binary
+  and trivial cross-compilation to Windows intact.
+
+**Revisit if:** the library layer starts absorbing multi-user or sync
+features. That is the signal to stop and split it into a separate project.
+
+---
+
+## ADR-023: SQLite with a pure-Go driver
+
+**Status:** Accepted.
+
+**Context.** The library layer needs a persistent index: movies, series,
+seasons, episodes, collections, watch state, artwork references, and a
+full-text search index. It must survive restarts, support concurrent reads
+while a scan writes, and work on Windows without complicating the build.
+
+**Options.**
+
+| Option | Pros | Cons |
+|---|---|---|
+| **SQLite (pure Go)** | Single file, no server, FTS5, mature | One extra dependency |
+| SQLite (cgo, `mattn/go-sqlite3`) | Fastest | **Breaks the single static binary** and complicates cross-compilation to Windows |
+| BoltDB / bbolt | Embedded, pure Go, fast | No SQL, no FTS5 — FTS5 is the reason for SQLite |
+| JSON files | Trivial | No querying, no FTS, whole-file rewrites, no concurrent access |
+| A server database | Powerful | Requires a service — against the "no daemon" principle |
+
+**Decision.** Use SQLite via **`modernc.org/sqlite`**, a pure-Go translation
+of the C library. Not `mattn/go-sqlite3`.
+
+**Rationale.** `mattn/go-sqlite3` requires cgo, which means a C toolchain on
+every contributor's machine and a per-platform cross-compilation dance —
+exactly what [ADR-001](DECISIONS.md#adr-001-implementation-language) is trying
+to avoid. `modernc.org/sqlite` is pure Go, so `GOOS=windows go build` still
+produces a single static executable with no toolchain.
+
+FTS5 is the deciding functional factor: full-text search over the local
+index is a requirement, and FTS5 is only available in SQLite.
+
+**Consequences.**
+
+- The build stays dependency-light: the standard library, `modernc.org/sqlite`,
+  and a minimal set of protocol libraries.
+- `modernc.org/sqlite` is slower than the cgo build. For a library index
+  this is not the bottleneck — the metadata API calls and artwork downloads
+  are network-bound.
+- FTS5 must be enabled at schema creation. If a future SQLite build lacks
+  it, a `LIKE`-based fallback is required; the search API should abstract
+  this so the fallback is a swap, not a rewrite.
+- Schema migrations are versioned and applied automatically at startup.
+- The database lives in the platform's app-data directory
+  (`%APPDATA%\StreamCast` on Windows) and is backed up by the user like any
+  other local data. It is a cache as well as an index: it can be deleted and
+  rebuilt from the filesystem, though watch state would be lost.
+
+---
+
+## ADR-024: TMDB for movies, TVmaze as the no-key fallback
+
+**Status:** Accepted.
+
+**Context.** Metadata is needed for movies and TV shows. The obvious choices
+are TMDB (the de facto standard, excellent coverage and artwork) and TVmaze
+(free, no key, good TV data).
+
+**Decision.** Use **both**, configured per media type:
+
+| Media type | Providers, in order |
+|---|---|
+| Movies | TMDB |
+| TV series | TMDB, then TVmaze |
+
+**Rationale.**
+
+- **TMDB is the only source with good movie coverage.** It has consistent
+  artwork, overviews, IMDb IDs, genres, and runtimes for films, and it covers
+  series, seasons, episodes, and people.
+- **TMDB requires an API key.** Requiring it would mean the app does not work
+  out of the box, and would violate
+  [ADR-011](DECISIONS.md#adr-011-no-telemetry-ever)'s spirit of no required
+  credentials.
+- **TVmaze needs no key at all** and has excellent episode-level metadata —
+  episode titles, overviews, air dates, and images. It is the fallback that
+  keeps the app useful with zero setup.
+- Sharing a TMDB key across all users of an open-source project would get it
+  rate-limited immediately and revoked by TMDB. Each user brings their own.
+- **TVmaze is not a complete replacement for TMDB** — its movie coverage is
+  poor — so it is a fallback for TV, not the primary source.
+
+**Consequences.**
+
+- The TMDB key is optional. Without it: TV still matches via TVmaze, and
+  movies fall back to filename-derived metadata (title, year, and the local
+  artwork placeholder). The app must never refuse to start.
+- The setup flow links to the TMDB key request page and explains the
+  benefit, without blocking anything.
+- Both providers need **rate limiting**: TMDB ~40 req/s, TVmaze 2 req/s
+  (20 per 10 s). A shared token-bucket client honours `Retry-After` on a
+  `429`.
+- Both require **visible attribution**: the TMDB logo and the notice
+  *"This product uses the TMDB API but is not endorsed or certified by
+  TMDB."*, and the equivalent for TVmaze. These are release blockers, not
+  optional credits.
+- The provider list is configurable, so a third provider can be added
+  without touching the matcher.

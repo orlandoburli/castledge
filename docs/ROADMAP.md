@@ -32,6 +32,8 @@ and can prove it with tests.
 - [ ] `discovery/ssdp` — **passive NOTIFY listener** (`ssdp:alive` / `ssdp:byebye`), per-interface multicast join
 - [ ] `discovery/ssdp` — **assert at startup that the socket bound and the group joined**; never swallow the error
 - [ ] `discovery/ssdp` — multiple ST targets, including the Samsung and LG vendor ones; repeated probes
+- [ ] `discovery/ssdp` — **Windows**: `SO_REUSEADDR` before bind, bind to the specific interface address
+- [ ] `discovery/ssdp` — **Windows**: detect the SSDP Discovery Service holding UDP 1900; report the fix
 - [ ] `discovery/mdns` — `_googlecast._tcp` and `_airplay._tcp` browsers
 - [ ] `discovery/description` — device description XML parser (no hardcoded ports or control paths)
 - [ ] `discovery/registry` — stable device identity, merge across protocols
@@ -39,17 +41,24 @@ and can prove it with tests.
 - [ ] `media/ranges` — RFC 7233 range handling
 - [ ] `media/source` — `FileSource` (streaming, never buffering) + `ProcessSource`
 - [ ] `media/headers` — DLNA headers, `Content-Type` detection, real `Content-Length` on HEAD
-- [ ] CLI skeleton: `devices`, `scan`, `version`
+- [ ] `platform/windows` — path handling (drive letters, UNC, reserved names), process kill + reap, file-sharing-violation detection
+- [ ] `cli/doctor` — preflight: ffmpeg, encoders, network profile, SSDP service, firewall rule, LAN reachability
+- [ ] CLI skeleton: `devices`, `scan`, `version`, `doctor`
 
 **Exit criteria:**
 
 - `streamcast devices` finds a real TV on the LAN — **including a Samsung TV,
   discovered via NOTIFY rather than M-SEARCH**.
+- `streamcast doctor` correctly identifies a missing firewall rule and the
+  SSDP Discovery Service conflict on a real Windows machine, and prints
+  copy-pasteable fixes.
 - `curl -H "Range: bytes=0-1023" http://localhost:PORT/m/<token>/<res>` returns
   `206` with the right `Content-Range`.
 - A `HEAD` request returns the real `Content-Length`, never `0`.
 - A 4 GB file is served without exceeding a bounded RSS.
 - Startup fails loudly if the SSDP socket cannot bind.
+- A file locked by another program produces a clear "close it and try again"
+  message, not a generic I/O error.
 - Unit tests cover the range matrix.
 
 ---
@@ -177,11 +186,64 @@ and can prove it with tests.
 - [ ] `streamcast serve` — standalone directory serving
 - [ ] Playlist / queue support
 - [ ] Resume position memory
+- [ ] **Windows Service mode** — install/uninstall/run as a service, start at boot
 - [ ] macOS menu bar presence
 - [ ] Homebrew formula, `go install`, release binaries
+- [ ] **Windows installer** (or at minimum a documented install + firewall step)
 - [ ] Device test checklist run against real hardware
 - [ ] README with screenshots
 - [ ] First release: `v0.1.0`
+
+---
+
+## Phase 8 — Library scan and index
+
+**Goal:** the catalog exists and is browsable, even before metadata arrives.
+
+- [ ] `library/scanner` — walk roots, honour excludes, classify files
+- [ ] `library/naming` — episode/season regex, title cleaning, year extraction
+- [ ] `library/structure` — series/season grouping, multi-version and multi-part detection
+- [ ] `library/db` — SQLite schema, migrations, `modernc.org/sqlite` driver
+- [ ] `library/index` — incremental upsert by (path, size, mtime); parallel `ffprobe` worker pool
+- [ ] `library/probe` — probe cache shared with the transcoding layer
+- [ ] `api/library` — list, detail, filter, sort, pagination endpoints
+- [ ] `ui/library` — poster grid, detail panel, series/season drill-down
+
+**Exit criteria:**
+
+- A 5 000-file library scans in under 60 s, and an incremental rescan in under 10 s.
+- Every file is classified; nothing is dropped.
+- The grid renders with filename-derived titles before any metadata is fetched.
+- A missing file is marked missing, not deleted.
+
+---
+
+## Phase 9 — Metadata, artwork, and collections
+
+**Goal:** the catalog is rich and organised.
+
+- [ ] `metadata/tmdb` — client, v3/v4 auth, rate limiter, `Retry-After` handling
+- [ ] `metadata/tvmaze` — client, rate limiter, episode embedding
+- [ ] `metadata/matcher` — filename cleaning, candidate scoring, confidence thresholds
+- [ ] `metadata/queue` — background worker, exponential backoff, retry
+- [ ] `metadata/manual` — re-match UI; the user's choice is sticky
+- [ ] `artwork` — fetch, hash-keyed local cache, bounded LRU, placeholder generation
+- [ ] `collections` — user-defined collections and auto-collections (saved filters)
+- [ ] `userstate` — watched flags, resume positions, "continue watching"
+- [ ] `search` — SQLite FTS5, with a `LIKE` fallback; TMDB person search
+- [ ] **Attribution** — TMDB logo + notice, TVmaze notice, in the UI and in `about`
+- [ ] Setup flow — TMDB API key (optional), with a link to request one
+
+**Exit criteria:**
+
+- With a TMDB key: movies and series match with poster, overview, genres, and IMDb ID.
+- Without a key: TV still matches via TVmaze, and the app runs normally.
+- A wrong match can be corrected by the user and stays corrected.
+- Artwork is cached locally and served from disk after the first fetch.
+- The TMDB attribution is visible in the library footer. **This is a licence
+  condition and a release blocker.**
+- The library is fully browsable and playable with the network disconnected.
+- A rate-limited provider (429) is handled without a user-visible error.
 
 ---
 
@@ -197,6 +259,22 @@ and can prove it with tests.
 | 5 | Web UI | Medium — accessibility is work |
 | 6 | Google Cast | Medium — protobuf |
 | 7 | Release | Low |
+| 8 | Library scan and index | Medium — naming variety |
+| 9 | Metadata, artwork, collections | Medium — matching accuracy |
+
+**Note on ordering.** Phases 1–7 deliver the *casting* product: pick a file,
+send it to a TV. Phases 8–9 deliver the *library* product: browse, organise,
+and choose. The casting path is complete and useful without the library
+(a user can pass a file path), and the library path is complete without
+Cast or AirPlay. They are deliberately separable so neither blocks the
+other.
+
+**A note on phase numbering.** The library phases were added after the
+original plan was written, which is why they are numbered 8 and 9 rather
+than inserted earlier. In practice the library UI is what most users will
+see first, so if the schedule is compressed, the library work may be pulled
+forward — the UI in Phase 5 should then be built with the library tab in mind
+rather than retrofitting one later.
 
 ---
 
@@ -206,13 +284,15 @@ Every requirement from [`SPEC.md`](SPEC.md) maps to a phase that delivers it.
 
 | Phase | Requirements delivered |
 |---|---|
-| 1 | FR-DISC-1 … FR-DISC-13, FR-SRV-1 … FR-SRV-13, FR-CFG-1 … FR-CFG-5 |
+| 1 | FR-DISC-1 … FR-DISC-13, FR-SRV-1 … FR-SRV-13, FR-CFG-1 … FR-CFG-5, FR-CFG-9 … FR-CFG-12 |
 | 2 | FR-PROTO-1, FR-PROTO-3, FR-PROTO-8 … FR-PROTO-14, FR-CTRL-1 … FR-CTRL-5, FR-UI-1 |
 | 3 | FR-TRANS-1, FR-TRANS-2, FR-TRANS-3, FR-TRANS-4, FR-TRANS-5 |
 | 4 | FR-TRANS-6 … FR-TRANS-11, FR-TRANS-14, FR-TRANS-15, FR-TRANS-12, FR-TRANS-13 |
 | 5 | FR-UI-1 … FR-UI-8, FR-CTRL-6, FR-CTRL-7, FR-CFG-1, FR-CFG-6, FR-CFG-7, FR-PRIV-1 … FR-PRIV-4 |
 | 6 | FR-DISC-5, FR-DISC-6, FR-PROTO-4 … FR-PROTO-7, FR-PROTO-14 |
-| 7 | FR-PROTO-16, FR-UI-9, FR-UI-10, FR-UI-11, FR-CFG-8, FR-CTRL-8, FR-TRANS-16, FR-PRIV-5, FR-DISC-9 |
+| 7 | FR-PROTO-16, FR-UI-9, FR-UI-10, FR-UI-11, FR-CFG-8, FR-CFG-13, FR-CFG-14, FR-CTRL-8, FR-TRANS-16, FR-PRIV-6, FR-DISC-9 |
+| 8 | FR-LIB-1, FR-LIB-2, FR-LIB-3, FR-LIB-4, FR-LIB-16, FR-LIB-19, FR-LIB-20, FR-LIB-21, FR-LIB-22 |
+| 9 | FR-LIB-5 … FR-LIB-15, FR-LIB-17, FR-LIB-18, FR-LIB-23, FR-LIB-24 |
 
 **Requirements not yet assigned to a phase** — deliberately deferred, and
 listed here so nothing is silently dropped:
@@ -224,6 +304,7 @@ listed here so nothing is silently dropped:
 | FR-PROTO-15 (GENA events) | Polling satisfies v1; GENA is an optimisation. |
 | FR-PROTO-17 (DIAL / Roku ECP) | Post-v1 protocol adapters. |
 | FR-SRV-11, FR-SRV-12 | `If-Range` and `CaptionInfo.sec` are Should-tier; scheduled for Phase 7 alongside the subtitle work. |
+| FR-LIB-24 (import watch state from Jellyfin/Plex) | A convenience for people migrating; post-v1. |
 
 **Non-functional requirements:**
 

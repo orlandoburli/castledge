@@ -25,6 +25,7 @@ streamcast [command] [flags]
 | `streamcast mute` | Toggle mute |
 | `streamcast scan` | Run one discovery pass and print the raw results |
 | `streamcast diagnose <device>` | Dump everything known about a device |
+| `streamcast doctor` | **Preflight the local setup** — ffmpeg, encoders, network profile, SSDP service, firewall, LAN reachability |
 | `streamcast config` | Show the effective configuration |
 | `streamcast version` | Print version, build info, and detected capabilities |
 
@@ -171,6 +172,80 @@ Please paste this into a GitHub issue. Add --verbose for the raw traffic.
 | 6 | Connection prompt not accepted (timed out) |
 | 7 | `ffmpeg` or `ffprobe` not found |
 | 8 | Transcode failed |
+| 9 | Setup problem detected by `doctor` (firewall, SSDP service, network profile) |
+
+### 1.5 `streamcast doctor`
+
+A preflight that diagnoses the local environment. This is the command a user
+runs first when something does not work, and the command to paste into a bug
+report.
+
+```
+$ streamcast doctor
+
+  StreamCast doctor — Windows
+
+  [OK]   ffmpeg found: C:\ffmpeg\bin\ffmpeg.exe (ffmpeg 7.1.1)
+  [OK]   ffprobe found
+  [OK]   Encoders: h264_nvenc, hevc_nvenc, h264_qsv, h264_amf, libx264
+  [OK]   Network profile: Private
+  [WARN] UDP 1900 is held by "SSDP Discovery" (PID 1234).
+         This service drains NOTIFY messages, so Samsung TVs may not be
+         discovered. To fix, run as Administrator:
+             Stop-Service SSDPDiscovery
+             Set-Service SSDPDiscovery -StartupType Manual
+  [OK]   Media server port 19100 is reachable on 192.168.1.10
+  [FAIL] Inbound firewall rule missing for TCP 19100.
+         The TV will not be able to fetch the file. Run as Administrator:
+             New-NetFirewallRule -DisplayName "StreamCast Media" `
+               -Direction Inbound -Protocol TCP -LocalPort 19100 `
+               -Action Allow -Profile Private
+  [OK]   3 devices discovered
+
+  1 issue found. Run as Administrator to fix, or follow the instructions above.
+```
+
+**Checks performed:**
+
+| Check | What it detects |
+|---|---|
+| `ffmpeg` / `ffprobe` present and runnable | Missing transcoding support |
+| Available encoders | What quality and speed the user will get |
+| Network profile (Private / Public) | Public blocks the media server |
+| Whether UDP 1900 is held by another process | The SSDP Discovery Service conflict |
+| Whether a firewall rule exists for the media port | The #1 "it won't play" cause |
+| Whether the advertised host address is correct | Multi-homed machines |
+| Whether the media server answers on the LAN address | Not just loopback |
+| Whether any devices were discovered | Confirms discovery end to end |
+
+**Exit code 9** when a blocking issue is found, so it can gate a script or a
+first-run wizard.
+
+**A LAN reachability self-test** is the most valuable single check: it asks
+the user to open a URL from a phone on the same Wi-Fi and confirm it loads.
+That distinguishes "the app is broken" from "the firewall is blocking it" in
+one step.
+
+### 1.6 Service mode
+
+On Windows, StreamCast can run as a Windows Service so it starts at boot
+without a logged-in user.
+
+```powershell
+streamcast.exe install-service
+streamcast.exe uninstall-service
+streamcast.exe run-service
+```
+
+| Consideration | Detail |
+|---|---|
+| Service account | Prefer a local user account over `LocalSystem` — a different network identity can be treated differently by some routers. |
+| Logon right | The account needs "Log on as a service". |
+| Web UI | Binds to `127.0.0.1` by default, so a service-hosted instance is not reachable from a phone unless `lan_access` is enabled. |
+| Interactive prompt | The "allow connection?" prompt needs the user at the TV, not the host — no impact. |
+
+Implementation uses `golang.org/x/sys/windows/svc`. If this proves
+awkward, Task Scheduler with "Run at startup" is a simpler fallback.
 
 ---
 
@@ -196,11 +271,34 @@ Base path: `/api/v1`. All request and response bodies are JSON.
 | `POST` | `/api/v1/session/seek` | Seek |
 | `POST` | `/api/v1/session/volume` | Set volume |
 | `POST` | `/api/v1/session/mute` | Toggle mute |
-| `GET` | `/api/v1/media` | List browsable media under the configured roots |
+| `GET` | `/api/v1/media` | List browsable media under the configured roots (the raw folder view) |
 | `GET` | `/api/v1/media/probe` | Probe a file and return its plan candidates |
 | `GET` | `/api/v1/events` | Server-sent events: device list + session state |
 | `GET` | `/api/v1/config` | The effective configuration |
 | `POST` | `/api/v1/config` | Update the configuration |
+
+### 2.1a Library endpoints
+
+Added with the library layer (see [`LIBRARY.md`](LIBRARY.md) for the full
+shapes).
+
+| Method | Path | Purpose |
+|---|---|---|
+| `GET` | `/api/v1/library` | The configured libraries and their counts |
+| `POST` | `/api/v1/library/scan` | Trigger a scan; returns a job id |
+| `GET` | `/api/v1/library/scan/{id}` | Scan progress |
+| `GET` | `/api/v1/items` | List movies/series — filter, sort, paginate |
+| `GET` | `/api/v1/items/{type}/{id}` | One item with its versions, seasons, and episodes |
+| `GET` | `/api/v1/search?q=` | Full-text search over the index, plus TMDB person lookup |
+| `GET` | `/api/v1/artwork/{kind}/{size}/{id}` | Serve a cached image |
+| `GET` | `/api/v1/collections` | List collections |
+| `POST` | `/api/v1/collections` | Create a collection |
+| `PATCH` | `/api/v1/collections/{id}` | Rename, reorder, change items |
+| `DELETE` | `/api/v1/collections/{id}` | Delete a collection |
+| `GET` | `/api/v1/state` | Watch state for the given items |
+| `POST` | `/api/v1/state` | Set watched / resume position |
+| `POST` | `/api/v1/match/{type}/{id}` | Manual re-match: search and bind |
+| `GET` | `/api/v1/metadata/status` | Provider configuration and queue state |
 
 ### 2.2 Start a cast
 
@@ -358,7 +456,15 @@ Default locations:
 |---|---|
 | macOS | `~/Library/Application Support/StreamCast/config.yaml` |
 | Linux | `~/.config/streamcast/config.yaml` |
-| Windows | `%APPDATA%\StreamCast\config.yaml` |
+| **Windows** | `%APPDATA%\StreamCast\config.yaml` (e.g. `C:\Users\<user>\AppData\Roaming\StreamCast\config.yaml`) |
+
+> **Windows paths in YAML must be quoted.** YAML treats `\` as an escape
+> character, so an unquoted `D:\Movies` is read as `D:Movies`. Either quote
+> the value (`"D:\\Movies"`) or use forward slashes (`D:/Movies`), which Go's
+> `filepath` accepts on Windows and which need no escaping.
+>
+> The config loader must **normalise and validate** paths at startup and warn
+> about any value that looks like it lost its backslashes.
 
 ### 4.2 Schema
 
@@ -373,7 +479,7 @@ media:
     - "**/.*.nfo"
 
 network:
-  interface: auto          # auto | en0 | wlan0 | ...
+  interface: auto          # auto | en0 | wlan0 | Ethernet
   host: auto               # auto | 192.168.1.10
   port: 0                  # 0 = ephemeral
   discovery_interval: 30s
@@ -382,7 +488,7 @@ network:
 
 transcode:
   enabled: true
-  video_encoder: auto      # auto | videotoolbox | nvenc | qsv | vaapi | libx264 | libx265
+  video_encoder: auto      # auto | nvenc | qsv | amf | videotoolbox | libx264 | libx265
   audio_encoder: auto      # auto | aac | ac3 | eac3
   max_resolution: 0        # 0 = no cap; e.g. 1920x1080
   max_bitrate: 0           # 0 = no cap; bits per second
@@ -392,6 +498,17 @@ transcode:
     dir: ~/.cache/streamcast
     max_size: 20GB
     cache_transcodes: true
+
+metadata:
+  enabled: true
+  tmdb_api_key: ""          # optional; set STREAMCAST_TMDB_API_KEY
+  tmdb_language: en-US
+  providers:
+    movies: [tmdb]
+    shows: [tmdb, tvmaze]   # tried in order
+  artwork:
+    enabled: true
+    sizes: [w342, w500, w780]
 
 subtitles:
   default: auto            # auto | burn | off
@@ -420,6 +537,32 @@ log:
   file: ""                 # empty = stderr only
 ```
 
+**Windows example:**
+
+```yaml
+media:
+  roots:
+    - "D:/Movies"          # quoted; forward slashes avoid YAML escaping
+    - "D:/Series"
+    - "//NAS/media"        # UNC path
+
+network:
+  interface: auto
+  port: 19100
+  discovery_interval: 30s
+
+transcode:
+  enabled: true
+  video_encoder: auto      # NVENC -> QSV -> AMF -> libx264
+  cache:
+    dir: "C:/Users/<user>/AppData/Local/StreamCast/cache"
+    max_size: 20GB
+
+ui:
+  bind: 127.0.0.1
+  lan_access: false
+```
+
 ### 4.3 Environment overrides
 
 | Variable | Maps to |
@@ -431,6 +574,7 @@ log:
 | `STREAMCAST_LOG_LEVEL` | `log.level` |
 | `STREAMCAST_LAN_ACCESS` | `ui.lan_access` |
 | `STREAMCAST_NO_TRANSCODE` | `transcode.enabled=false` |
+| `STREAMCAST_TMDB_API_KEY` | `metadata.tmdb_api_key` |
 
 ### 4.4 Precedence
 
@@ -456,6 +600,12 @@ http://<host>:<port>/m/<session-token>/<resource-id>
 - `resource-id` — a short opaque id assigned when the resource is registered.
 
 Both are unguessable. Only registered resources resolve. Anything else → 404.
+
+**The filename never appears in the URL.** Resources are addressed by opaque
+ID precisely so that Windows path separators, UNC paths, reserved device names
+(`CON`, `NUL`, `LPT1`), spaces, `#`, `?`, and `%` never need handling — and
+so that a directory-traversal bug is structurally impossible.
+See [ADR-021](DECISIONS.md#adr-021-resource-urls-use-opaque-ids-never-filenames).
 
 ### 5.2 Supported methods
 

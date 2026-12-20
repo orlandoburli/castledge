@@ -11,6 +11,10 @@ Open source, MIT licensed, self-hosted, no accounts, no cloud, no vendor lock-in
 └──────────┘                  └─────────────────┘
 ```
 
+**Runs on Windows** (the primary target), macOS, and Linux. See
+[`docs/WINDOWS.md`](docs/WINDOWS.md) for the Windows specifics — firewall
+rules, the SSDP service conflict, and why Docker is not the recommended path.
+
 ---
 
 ## Status
@@ -24,9 +28,11 @@ spec and [`docs/ROADMAP.md`](docs/ROADMAP.md) for the plan.
 |---|---|
 | [`docs/SPEC.md`](docs/SPEC.md) | Product requirements, scope, user stories, non-goals |
 | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | System design, module layout, data flow |
+| [`docs/WINDOWS.md`](docs/WINDOWS.md) | **Windows: discovery, firewall, ffmpeg, paths, Docker caveats** |
+| [`docs/LIBRARY.md`](docs/LIBRARY.md) | **Library: scanning, metadata matching, artwork, collections, watch state** |
 | [`docs/PROTOCOLS.md`](docs/PROTOCOLS.md) | DLNA/UPnP AV, Cast, AirPlay protocol details |
 | [`docs/DEVICE-COMPATIBILITY.md`](docs/DEVICE-COMPATIBILITY.md) | Samsung and LG capabilities, codec matrices, quirks |
-| [`docs/TRANSCODE.md`](docs/TRANSCODE.md) | Codec negotiation, remux vs transcode, VideoToolbox |
+| [`docs/TRANSCODE.md`](docs/TRANSCODE.md) | Codec negotiation, remux vs transcode, hardware encoders |
 | [`docs/LANDSCAPE.md`](docs/LANDSCAPE.md) | Existing open-source tools and where this one fits |
 | [`docs/API.md`](docs/API.md) | CLI, local HTTP API, config file |
 | [`docs/ROADMAP.md`](docs/ROADMAP.md) | Milestones and task breakdown |
