@@ -377,6 +377,12 @@ func parseMessage(raw string) (Message, bool) {
 	}
 	msg.UUID = uuidFromUSN(msg.USN)
 
+	// A message with neither a location nor a USN identifies nothing.
+	// Accepting it would create phantom devices in the registry.
+	if msg.Location == "" && msg.USN == "" {
+		return Message{}, false
+	}
+
 	if msg.Location != "" {
 		if _, err := url.Parse(msg.Location); err != nil {
 			return Message{}, false

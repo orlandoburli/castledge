@@ -96,14 +96,63 @@ type xmlRoot struct {
 		ModelDescription string `xml:"modelDescription"`
 		UDN              string `xml:"UDN"`
 		DlnaDoc          string `xml:"http://schemas-dlna-org/device-1-0 X_DLNADOC"`
-		ServiceList      []struct {
-			ServiceType string `xml:"serviceType"`
-			ServiceID   string `xml:"serviceId"`
-			SCPDURL     string `xml:"SCPDURL"`
-			ControlURL  string `xml:"controlURL"`
-			EventSubURL string `xml:"eventSubURL"`
-		} `xml:"serviceList"`
+		// DLNADoc is a fallback for renderers that declare the dlna
+		// prefix without binding it to a namespace.
+		DLNADoc     string      `xml:"X_DLNADOC"`
+		ServiceList serviceList `xml:"serviceList"`
 	} `xml:"device"`
+}
+
+// xmlService is one service inside a serviceList.
+type xmlService struct {
+	ServiceType string `xml:"serviceType"`
+	ServiceID   string `xml:"serviceId"`
+	SCPDURL     string `xml:"SCPDURL"`
+	ControlURL  string `xml:"controlURL"`
+	EventSubURL string `xml:"eventSubURL"`
+}
+
+// serviceList is the list of services a device exposes.
+//
+// It needs a custom unmarshaler. The elements are wrapped in a <service>
+// tag, and Go's decoder would otherwise match the first <service> as the
+// whole list, silently dropping the rest — which is how a renderer ends up
+// appearing to have only AVTransport and no RenderingControl.
+type serviceList []xmlService
+
+// UnmarshalXML decodes the <service> children of a serviceList.
+func (l *serviceList) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error {
+	for {
+		tok, err := d.Token()
+		if err != nil {
+			return err
+		}
+		switch t := tok.(type) {
+		case xml.StartElement:
+			if t.Name.Local != "service" {
+				continue
+			}
+			var svc xmlService
+			if err := d.DecodeElement(&svc, &t); err != nil {
+				return err
+			}
+			*l = append(*l, svc)
+		case xml.EndElement:
+			if t.Name.Local == start.Name.Local {
+				return nil
+			}
+		}
+	}
+}
+
+// firstNonEmpty returns the first non-empty string.
+func firstNonEmpty(values ...string) string {
+	for _, v := range values {
+		if v != "" {
+			return v
+		}
+	}
+	return ""
 }
 
 // Fetch retrieves and parses a device description document.
@@ -172,7 +221,7 @@ func Parse(body []byte, location string) (*Device, error) {
 		ModelNumber:      strings.TrimSpace(root.Device.ModelNumber),
 		ModelDescription: strings.TrimSpace(root.Device.ModelDescription),
 		DeviceType:       strings.TrimSpace(root.Device.DeviceType),
-		DlnaDoc:          strings.TrimSpace(root.Device.DlnaDoc),
+		DlnaDoc:          firstNonEmpty(root.Device.DlnaDoc, root.Device.DLNADoc),
 		Location:         location,
 	}
 
