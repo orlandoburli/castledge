@@ -68,6 +68,20 @@ func (s *Session) Count() int {
 	return len(s.resources)
 }
 
+// resourceIDs returns the registered resource IDs.
+//
+// It is unexported because it is a test and diagnostic aid, not part of the
+// public contract.
+func (s *Session) resourceIDs() []string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	out := make([]string, 0, len(s.resources))
+	for id := range s.resources {
+		out = append(out, id)
+	}
+	return out
+}
+
 // randomToken returns hex-encoded random bytes.
 func randomToken(n int) (string, error) {
 	b := make([]byte, n)
