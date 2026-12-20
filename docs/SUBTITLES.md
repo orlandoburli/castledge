@@ -18,13 +18,48 @@ path depends on the protocol, the vendor, the model year, and the file format.
 
 | Path | Works on | Quality | Cost |
 |---|---|---|---|
-| **Sidecar** (file next to the media) | Some Samsung/LG models only | Native (no re-encode) | Free |
-| **Embedded text** (in the MKV/MP4) | Most TVs | Native | Free |
-| **Cast WebVTT track** | Cast receivers | Native | Free |
-| **Burn-in** (rendered into the video) | **Every TV, always** | Native to the TV | A video re-encode |
+| **Sidecar** (file next to the media) | Some Samsung/LG models only | TV's own styling | Free |
+| **Embedded text** (in the MKV/MP4) | Most TVs | TV's own styling | Free |
+| **Cast WebVTT track** | Cast receivers | Native, switchable | Free |
+| **Styled overlay** (we composite it) | **Every TV, always** | **Ours to control** | A live video re-encode |
+| **Burn-in** (written into a file) | Every TV | Ours to control | A file re-encode, minutes |
 
-**Burn-in is the only universally reliable option.** Everything else is
-device-specific and must be attempted with a fallback.
+### The styling problem
+
+The user needs to configure subtitle **font, size, and colour**. That
+requirement collides with a hard fact:
+
+> "There is no specification of how to do subtitles right, neither in UPnP or
+> DLNA. It ultimately is a question of how DMR wants the subtitles to be."
+> — [Stack Overflow](https://stackoverflow.com/questions/14305855/c-dlna-subtitle-display-implementation-with-platinium-library)
+
+**A DLNA renderer draws the subtitles itself, with its own settings, and
+there is no protocol-level control over that.** Universal Media Server's
+extensive styling options (font scale, outline, blur, margin, colour) apply
+only to subtitles *it* renders while transcoding — they have no effect on
+subtitles a renderer draws.
+
+So there are two answers, and StreamCast offers both:
+
+**Default: native rendering.** The subtitle goes to the TV and the TV draws
+it. Fast, no re-encode, instant start, works everywhere. The styling is
+whatever the TV provides.
+
+**On request: the styled overlay.** StreamCast composites the subtitle layer
+into the video itself, live, using the user's style settings, and serves the
+result as an ordinary video stream. The TV plays a plain video and has no
+idea the subtitles are there.
+
+**The overlay is not burn-in.** Burn-in writes subtitles into the pixels of a
+*file*, permanently. The overlay composites the layer into a *live stream* at
+play time, so the style settings apply at the moment of casting and
+switching tracks restarts a render rather than a file conversion.
+
+**Rejected: styling via ASS/SSA.** Sending a styled ASS file and hoping the
+TV honours it is unreliable — the styling is frequently printed as literal
+text on the screen.
+
+See [ADR-028](DECISIONS.md#adr-028-native-subtitle-rendering-by-default-a-styled-live-overlay-on-request).
 
 ---
 
@@ -306,45 +341,52 @@ and fall back to burn-in if the user asks for subtitles on an AirPlay target.
                                  │ no → none
                                  ▼
               ┌────────────────────────────────────┐
-              │ Target protocol?                   │
-              └───┬────────────┬──────────────┬───┘
-                  │            │              │
-              Cast          DLNA           AirPlay
-                  │            │              │
-                  ▼            ▼              ▼
-           WebVTT +      ┌──────────────┐   burn-in
-           CORS +        │ Can the TV   │
-           track         │ do sidecar?  │
-                        └──┬────────┬──┘
-                       yes │        │ no
-                           ▼        ▼
-                    sidecar    ┌────────────┐
-                    + headers  │ Remux with │  ← preferred
-                               │ the sub    │
-                               │ embedded   │
-                               └─────┬──────┘
-                                     │ remux fails
-                                     ▼
-                               ┌────────────┐
-                               │  Burn-in   │
-                               └────────────┘
+              │ Did the user ask for CUSTOM       │
+              │ STYLING (font/size/colour)?       │
+              └───┬──────────────────────────┬────┘
+                  │ no                       │ yes
+                  ▼                          ▼
+        ┌───────────────────┐     ┌──────────────────────┐
+        │ Target protocol?  │     │  Styled overlay      │
+        └──┬─────────┬──────┘     │  (live composite)    │
+           │         │            └──────────┬───────────┘
+        Cast       DLNA                       │
+           │         │                        ▼
+           ▼         ▼              ┌──────────────────────┐
+      WebVTT +  ┌──────────────┐     │ Render the subtitle  │
+      CORS +    │ Can the TV   │     │ layer over the video │
+      track     │ do sidecar?  │     │ with libass, using   │
+                 └──┬────────┬──┘     │ the user's style     │
+              yes │        │ no       └──────────────────────┘
+                  ▼        ▼
+           sidecar    ┌────────────┐
+           + headers  │ Remux with │  ← preferred
+                      │ the sub    │
+                      │ embedded   │
+                      └─────┬──────┘
+                            │ remux fails
+                            ▼
+                      ┌────────────┐
+                      │  Burn-in   │
+                      └────────────┘
 ```
 
 **The rules, in priority order:**
 
-1. **Cast → WebVTT track.** Always. It is native and switchable.
-2. **DLNA → sidecar**, if the device model supports it, with the full header
-   set. This is native and free.
-3. **DLNA → remux with the subtitle embedded.** Lossless, fast (seconds),
+1. **Styled overlay** when the user asked for custom styling. The only path
+   that gives deterministic control over font, size, and colour.
+2. **Cast → WebVTT track.** Native and switchable; the receiver's own
+   styling applies.
+3. **DLNA → sidecar**, if the device model supports it, with the full header
+   set. Native and free.
+4. **DLNA → remux with the subtitle embedded.** Lossless, fast (seconds),
    and works on far more TVs than sidecar delivery. **This is the DLNA
-   default**, not a fallback.
-4. **DLNA → burn-in.** The universal last resort. Costs a full video
-   re-encode.
+   default** when no custom styling was asked for.
+5. **DLNA → burn-in.** The universal last resort, and the only option for an
+   image-based subtitle track.
 
 **Burn-in is never the first choice.** A remux that embeds the subtitle is
-seconds of work and is far more reliable than sidecar delivery. Burn-in is
-for the cases where the container cannot hold the subtitle (an image-based
-PGS track, or a device that will not read muxed text either).
+seconds of work and is far more reliable than sidecar delivery.
 
 ---
 
@@ -460,6 +502,116 @@ with a large effect on satisfaction:
 The offset is applied when the subtitle file is *prepared* (converted), not
 at burn time, so it works for sidecar delivery too. The UI exposes a slider
 in ±0.5 s steps.
+
+---
+
+## 5a. Subtitle styling
+
+The styled overlay is the only path that gives deterministic control over
+how subtitles look. The style model maps directly onto libass's
+`force_style` overrides, which is what ffmpeg's `subtitles` filter accepts.
+
+### 5a.1 The style model
+
+```go
+type Style struct {
+    // FontFamily is the font name, e.g. "Arial". Empty means the
+    // renderer's default.
+    FontFamily string
+
+    // FontFile is an explicit font file path, passed via fontsdir=
+    // so libass can find it. Needed on Windows, where a name alone is
+    // often not enough.
+    FontFile string
+
+    // Size is the font size in points, scaled by the video height.
+    // libass's relative sizing is used so the result is resolution
+    // independent.
+    Size float64
+
+    // PrimaryColour is the text colour, as 0xAARRGGBB.
+    PrimaryColour uint32
+
+    // OutlineColour is the outline colour, as 0xAARRGGBB.
+    OutlineColour uint32
+
+    // BackColour is the opaque box colour, as 0xAARRGGBB.
+    BackColour uint32
+
+    // Outline is the outline thickness in pixels.
+    Outline float64
+
+    // Shadow is the shadow depth in pixels.
+    Shadow float64
+
+    // Bold and Italic are the ASS style flags.
+    Bold  bool
+    Italic bool
+
+    // Alignment is the ASS alignment: 2 is bottom centre.
+    Alignment int
+
+    // MarginV is the vertical margin in pixels from the bottom.
+    MarginV int
+
+    // MarginH is the horizontal margin in pixels.
+    MarginH int
+}
+```
+
+**Colours are stored as `0xAARRGGBB`** — the same form libass uses — so
+there is no conversion at render time and no chance of the alpha channel
+being misinterpreted.
+
+### 5a.2 The defaults
+
+```go
+// DefaultStyle is a readable default: white text with a dark outline,
+// which stays legible over both bright and dark scenes.
+var DefaultStyle = Style{
+    FontFamily:    "",
+    Size:          24,
+    PrimaryColour: 0x00FFFFFF, // opaque white
+    OutlineColour: 0x80000000, // half-transparent black
+    BackColour:    0x00000000, // fully transparent
+    Outline:       2,
+    Shadow:        0,
+    Alignment:     2, // bottom centre
+    MarginV:       60,
+    MarginH:       0,
+}
+```
+
+The outline is what makes white text legible on a white scene, so it is on
+by default rather than left to the user.
+
+### 5a.3 Rendering it
+
+The style is applied through ffmpeg's `subtitles` filter, which uses libass:
+
+```
+-vf "subtitles='sub.srt':force_style='FontName=Arial,FontSize=24,PrimaryColour=&H00FFFFFF,OutlineColour=&H80000000,BorderStyle=1,Outline=2,Shadow=0,Alignment=2,MarginV=60,MarginH=0'"
+```
+
+Two escaping rules that will bite if they are forgotten:
+
+1. **The `force_style` block contains commas**, which the filter parser
+   treats as separators. The whole block must be quoted so its contents
+   cannot terminate it early.
+2. **A Windows path breaks the filter argument.** A path like
+   `D:\Movies\Arrival.srt` contains a colon (read as a filter separator)
+   and backslashes (read as escapes). See §5.3 for the workaround.
+
+The style is part of the **cast request**, not a global preference, so two
+different casts can use different styles — and a per-language override is
+possible.
+
+### 5a.4 Where the style is edited
+
+In the admin UI, in the cast panel: a font picker, a size slider, colour
+swatches for the text, outline, and background, and a live preview rendered
+in the browser using the same values. The preview uses a CSS approximation
+of the libass result; it is close enough to be useful and costs nothing.
 
 ---
 

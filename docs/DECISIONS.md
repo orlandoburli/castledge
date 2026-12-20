@@ -899,3 +899,148 @@ requests — the same reason Jellyfin encodes it as a per-device-profile
   `embed`, or `none`.
 - The plan shown to the user names the method in plain language — "remuxing
   the subtitle into the file" — not the vendor extension behind it.
+
+---
+
+## ADR-027: StreamCast is a Media Server (DMS) as well as a Media Renderer client
+
+**Status:** Accepted.
+
+**Context.** The user wants the catalogue browsed **from the TV**: the server
+publishes what is available and the TV picks from it, using its own remote and
+its own menus.
+
+**Decision.** StreamCast publishes a **UPnP Media Server (DMS)**: a
+`ContentDirectory` service that the TV browses, alongside its existing role as
+a control point that pushes media to a renderer.
+
+**Rationale.** A DMS gives the user exactly what was asked for — the TV's own
+browse UI, driven by the TV's own remote, showing our catalogue — with **no
+TV-side app install**. That is the property that makes the difference between
+a product that works on the Samsung in the living room and one that does not.
+
+The alternative, a **custom Cast receiver**, would give far more control over
+the TV-side interface (our own HTML, our own subtitle overlay, our own
+transport bar). But:
+
+- It only reaches Cast-capable devices — LG 2024+, Samsung 2026+, Chromecast.
+- **Most Samsung TVs do not have Cast**, and the user's primary target is a
+  Samsung. Choosing the custom receiver would exclude it.
+- It requires hosting a receiver application, which is a supply-chain and
+  availability liability. `go2tv` depends on a closed hosted receiver at
+  `cast-receiver.go2tv.app` that is not in its own repository; that is a
+  liability worth avoiding in a project meant to be self-hosted and MIT
+  licensed.
+
+**Consequences.**
+
+- The ContentDirectory service is a **new module** (`internal/protocol/dms`).
+  It publishes the catalogue as `object.container` and `object.item.videoItem`
+  objects, with the `upnp:class` values a TV's menu expects.
+- The DMS and the DMR client share the same **media server** — the HTTP
+  server that serves the bytes — and the same **catalogue**. There is one
+  source of truth for what exists.
+- The TV pulls a file it chose from the catalogue exactly as it pulls a file
+  we pushed to it. The media server is therefore on the critical path for
+  *both* interaction styles.
+- The catalogue the TV browses is the **same one** the web UI shows: the
+  SQLite index, with the metadata, artwork, and collections from
+  [`LIBRARY.md`](LIBRARY.md).
+- Artwork is exposed through the DMS as `object.item.imageItem.photoAlbum`
+  resources, so the TV renders poster art in its own menu.
+
+**Revisit if:** the user gains a Cast-capable TV and wants a fully custom
+on-screen interface. That is the point at which a custom Cast receiver
+becomes worth its cost, and it can be added as another adapter without
+disturbing this one.
+
+---
+
+## ADR-028: Native subtitle rendering by default; a styled live overlay on request
+
+**Status:** Accepted.
+
+**Context.** The user needs to configure subtitle **font, size, and colour**.
+That requirement collides with a hard fact about DLNA.
+
+**The fact.** A DLNA renderer draws the subtitles itself, with its own
+settings, and there is no protocol-level control over that styling. Two
+independent sources confirm it:
+
+> "There is no specification of how to do subtitles right, neither in UPnP or
+> DLNA. It ultimately is a question of how DMR wants the subtitles to be."
+> — [Stack Overflow, DLNA subtitle display](https://stackoverflow.com/questions/14305855/c-dlna-subtitle-display-implementation-with-platinium-library)
+
+> "A styled `.ass` or `.ssa` file: convert it with ASS to SRT. TVs often print
+> its styling as text."
+> — [SubtitleMedic, What Is an ASS File?](https://subtitlemedic.com/blog/what-is-an-ass-file)
+
+Universal Media Server's extensive subtitle styling options (font scale,
+outline, blur, margin, colour) apply only to subtitles **it** renders while
+transcoding. They have no effect on subtitles a renderer draws.
+
+**Decision.**
+
+1. **Default: native rendering.** The subtitle is delivered to the TV and
+   drawn by the TV. Fast, no re-encode, works on every device, and the track
+   can usually be switched instantly.
+2. **On request: a styled live overlay.** When the user wants a specific
+   font, size, or colour, StreamCast composites the subtitle layer into the
+   video itself, live, using the user's style settings, and serves the
+   result as an ordinary video stream. The TV plays a plain video and has no
+   idea the subtitles are there.
+
+**Rationale.** The styled mode is not burn-in. Burn-in writes subtitles into
+the pixels of a *file*, permanently and irreversibly. The styled overlay
+composites the layer into a *live stream* at play time, so:
+
+- The user's style settings apply at the moment of casting, not at some
+  earlier conversion.
+- Switching tracks or adjusting the style restarts the render, not a
+  multi-minute file conversion.
+- Nothing is written to the media file.
+
+**Consequences.**
+
+- The styled path **requires a video re-encode**, which is the expensive
+  operation. It is therefore opt-in and the UI states the cost plainly.
+- The default path stays cheap: direct play, no re-encode, instant start.
+- The subtitle style settings live in the **cast-time request**, not in a
+  global preference, so different languages or shows can be styled
+  differently.
+- `SubtitleAction` gains a `StyledOverlay` value alongside `Native`,
+  `Sidecar`, `Embed`, and `Burn`.
+- On a Cast target, the styled overlay is not needed: the Cast receiver
+  renders WebVTT natively and the styling is controlled by the receiver's
+  own settings, which we can influence but not fully own.
+
+**Rejected: styling via ASS/SSA.** Sending a styled ASS file and hoping the
+TV honours it is unreliable — the styling is frequently printed as literal
+text. The styled overlay is the only approach that gives deterministic
+control.
+
+---
+
+## ADR-029: The admin UI is a local web app
+
+**Status:** Accepted (confirms [ADR-013](DECISIONS.md#adr-013-the-web-ui-is-served-locally-not-a-desktop-app)).
+
+**Context.** The user confirmed a browser-based admin UI is acceptable, and
+that they do **not** need to control casting from a phone.
+
+**Decision.** The admin UI is a local web application served by the binary.
+It binds to `127.0.0.1` by default. LAN access stays opt-in, but it is no
+longer a first-class requirement.
+
+**Rationale.** One build serves desktop and phone if LAN access is ever
+wanted, it avoids shipping a second language for a native shell, and it keeps
+the single-static-binary property. The user's confirmation removes the
+mobile-first pressure that would have argued for a responsive-first design.
+
+**Consequences.**
+
+- The web UI is designed desktop-first, with a responsive layout as a
+  courtesy rather than a requirement.
+- LAN access can be deferred; it is no longer on the critical path.
+- The subtitle styling controls live in the admin UI, in the cast panel, and
+  apply to the cast being made.

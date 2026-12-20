@@ -276,6 +276,54 @@ and can prove it with tests.
 
 ---
 
+## Phase 11 — Media Server (DMS): browse from the TV
+
+**Goal:** the TV's own menu shows our catalogue and plays what the user picks.
+
+- [ ] `protocol/dms` — the UPnP `ContentDirectory:1` and `ConnectionManager:1` services
+- [ ] `protocol/dms` — the root device description and its SCPDs
+- [ ] `protocol/dms` — publish libraries, folders, series, seasons, episodes, and movies as `object.container` / `object.item.videoItem`
+- [ ] `protocol/dms` — expose artwork as `object.item.imageItem.photoAlbum` resources
+- [ ] `protocol/dms` — `Browse` metadata filtering and sorting (the TV's A–Z menu)
+- [ ] `protocol/dms` — serve `dc:title`, `upnp:genre`, `res@duration`, `res@size`, `res@protocolInfo`, and `upnp:albumArtURI`
+- [ ] `protocol/dms` — subscribe to `ContentDirectory` change notifications, so a rescan is picked up without a restart
+- [ ] Integrate with the existing media server — one source of truth for the bytes and the catalogue
+- [ ] Tests: browse the tree, resolve an item to a media URL, verify the `res` elements and the DIDL-Lite escaping
+
+**Exit criteria:**
+
+- A Samsung TV's source menu lists the library, and browsing into a series
+  shows its seasons and episodes.
+- Picking an episode plays it, and the TV can seek.
+- A rescan is reflected without restarting StreamCast.
+- The TV's own "information" panel shows the title, duration, and poster.
+
+**Note:** this phase depends on the library index from Phase 8. The DMS can
+be built against the raw folder tree first and switched to the index later.
+
+---
+
+## Phase 12 — Styled subtitle overlay
+
+**Goal:** the user controls font, size, and colour.
+
+- [ ] `subtitle/style` — the style model: font family, size, colour, outline, shadow, background, alignment, margins
+- [ ] `subtitle/style` — per-cast style overrides, alongside the global default
+- [ ] `transcode/overlay` — a live composite of the subtitle layer over the video, using libass via ffmpeg
+- [ ] `transcode/overlay` — the Windows filter-graph escaping workaround (the path is staged at a simple ASCII path)
+- [ ] `transcode/overlay` — font availability check and a clear error when no usable font exists
+- [ ] `ui/styles` — a style editor in the admin UI: font picker, size slider, colour swatches, a live preview
+- [ ] `ui/styles` — a per-language style override
+- [ ] Tests: the style reaches libass; the overlay contains the subtitle; switching style restarts the render
+
+**Exit criteria:**
+
+- A subtitle renders in the user's chosen font, size, and colour on the TV.
+- Changing the style and re-casting updates it.
+- The default (native) path is unaffected and still starts instantly.
+
+---
+
 ## Milestone summary
 
 | Phase | Deliverable | Risk |
@@ -291,6 +339,8 @@ and can prove it with tests.
 | 8 | Library scan and index | Medium — naming variety |
 | 9 | Metadata, artwork, collections | Medium — matching accuracy |
 | 10 | Subtitles | High — no standard, vendor quirks |
+| 11 | Media Server (DMS) — browse from the TV | Medium — ContentDirectory is verbose |
+| 12 | Styled subtitle overlay | Medium — live re-encode |
 
 **Note on ordering.** Phases 1–7 deliver the *casting* product: pick a file,
 send it to a TV. Phases 8–9 deliver the *library* product: browse, organise,
@@ -323,7 +373,9 @@ Every requirement from [`SPEC.md`](SPEC.md) maps to a phase that delivers it.
 | 7 | FR-PROTO-16, FR-UI-9, FR-UI-10, FR-UI-11, FR-CFG-8, FR-CFG-13, FR-CFG-14, FR-CTRL-8, FR-TRANS-16, FR-PRIV-6, FR-DISC-9 |
 | 8 | FR-LIB-1, FR-LIB-2, FR-LIB-3, FR-LIB-4, FR-LIB-16, FR-LIB-19, FR-LIB-20, FR-LIB-21, FR-LIB-22 |
 | 9 | FR-LIB-5 … FR-LIB-15, FR-LIB-17, FR-LIB-18, FR-LIB-23, FR-LIB-24 |
-| 10 | FR-SUB-1 … FR-SUB-19 |
+| 10 | FR-SUB-1 … FR-SUB-19, FR-SUB-21, FR-SUB-22 |
+| 11 | FR-DMS-1 … FR-DMS-10 |
+| 12 | FR-SUB-20, FR-SUB-23, FR-SUB-24, FR-SUB-25, FR-SUB-26 |
 
 **Requirements not yet assigned to a phase** — deliberately deferred, and
 listed here so nothing is silently dropped:

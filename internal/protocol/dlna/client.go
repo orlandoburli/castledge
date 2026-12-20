@@ -1,0 +1,438 @@
+// Package dlna implements a UPnP AV control point.
+//
+// The target is Samsung and LG smart TVs acting as Digital Media Renderers.
+// Both the happy path and the documented quirks live here, so that no
+// quirk leaks into the rest of the program.
+package dlna
+
+import (
+	"bytes"
+	"context"
+	"encoding/xml"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+)
+
+// ErrorCode is a UPnP error code from a SOAP fault.
+type ErrorCode int
+
+const (
+	// ErrTransitionNotAvailable (701) means the requested state change is
+	// illegal in the current state. On Seek it means seeking is not
+	// supported in this mode — degrade rather than fail.
+	ErrTransitionNotAvailable ErrorCode = 701
+
+	// ErrNoContents (702) means the renderer has no media loaded.
+	ErrNoContents ErrorCode = 702
+
+	// ErrFormatNotSupported (704) means the renderer refused the media.
+	// This is the cue to try a different delivery mode.
+	ErrFormatNotSupported ErrorCode = 704
+
+	// ErrTransportLocked (705) means the transport is not in an
+	// acceptable state for the action.
+	//
+	// The usual cause is the user stopping playback with the TV's own
+	// remote, which leaves the renderer internally PLAYING with a closed
+	// player. The lock can be permanent until a Stop is sent, so a
+	// defensive Stop before every SetAVTransportURI is not optional.
+	ErrTransportLocked ErrorCode = 705
+
+	// ErrSeekModeNotSupported (710) means the renderer cannot seek.
+	ErrSeekModeNotSupported ErrorCode = 710
+
+	// ErrIllegalSeekTarget (711) means the seek target is out of range.
+	ErrIllegalSeekTarget ErrorCode = 711
+
+	// ErrResourceNotFound (716) means the renderer could not fetch the
+	// media URL. This is usually our fault: a wrong advertised address,
+	// or a media server that does not handle HEAD properly.
+	ErrResourceNotFound ErrorCode = 716
+)
+
+// SOAPError is a fault returned by a UPnP control point.
+type SOAPError struct {
+	Code        ErrorCode
+	Description string
+	Action      string
+}
+
+func (e *SOAPError) Error() string {
+	return fmt.Sprintf("dlna: %s failed: %d %s", e.Action, e.Code, e.Description)
+}
+
+// IsTransportLocked reports whether the error is the 705 that a Stop clears.
+func IsTransportLocked(err error) bool {
+	var se *SOAPError
+	if !asSOAPError(err, &se) {
+		return false
+	}
+	return se.Code == ErrTransportLocked
+}
+
+// IsFormatNotSupported reports whether the renderer refused the media.
+func IsFormatNotSupported(err error) bool {
+	var se *SOAPError
+	if !asSOAPError(err, &se) {
+		return false
+	}
+	return se.Code == ErrFormatNotSupported
+}
+
+// asSOAPError is errors.As specialised for SOAPError, kept here so the
+// import of errors stays in one place.
+func asSOAPError(err error, target **SOAPError) bool {
+	for err != nil {
+		if se, ok := err.(*SOAPError); ok {
+			*target = se
+			return true
+		}
+		u, ok := err.(interface{ Unwrap() error })
+		if !ok {
+			return false
+		}
+		err = u.Unwrap()
+	}
+	return false
+}
+
+// Client talks to one renderer's UPnP services.
+type Client struct {
+	// ControlURL is the AVTransport control endpoint.
+	ControlURL string
+
+	// RenderingControlURL is the RenderingControl endpoint.
+	RenderingControlURL string
+
+	// ConnectionManagerURL is the ConnectionManager endpoint.
+	ConnectionManagerURL string
+
+	// EventSubURL is the AVTransport event subscription endpoint.
+	EventSubURL string
+
+	// HTTP is the client used for SOAP calls.
+	HTTP *http.Client
+
+	// UserAgent is sent with every request.
+	//
+	// Some Samsung renderers branch on the request's User-Agent, so the
+	// SEC_ substring is included for compatibility. It is a vendor
+	// quirk, not a standard requirement.
+	UserAgent string
+}
+
+// NewClient returns a client for the given control URLs.
+func NewClient(avTransportControl, renderingControl, connectionManager, eventSub string) *Client {
+	return &Client{
+		ControlURL:           avTransportControl,
+		RenderingControlURL:  renderingControl,
+		ConnectionManagerURL: connectionManager,
+		EventSubURL:          eventSub,
+		HTTP:                 &http.Client{Timeout: 10 * time.Second},
+		UserAgent:            "StreamCast/0.1 UPnP/1.0 SEC_",
+	}
+}
+
+// soapEnvelope builds a SOAP request body.
+//
+// The action arguments are already-escaped XML fragments, so they are
+// inserted verbatim. Callers must escape anything that came from outside.
+func soapEnvelope(action, serviceType string, args string) string {
+	return fmt.Sprintf(`<?xml version="1.0"?>
+<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"
+            s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/">
+  <s:Body>
+    <u:%s xmlns:u="%s">%s</u:%s>
+  </s:Body>
+</s:Envelope>`, action, serviceType, args, action)
+}
+
+// call performs a SOAP action and returns the response body.
+func (c *Client) call(ctx context.Context, endpoint, serviceType, action, args string) ([]byte, error) {
+	if endpoint == "" {
+		return nil, fmt.Errorf("dlna: no control URL for %s", action)
+	}
+	body := soapEnvelope(action, serviceType, args)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, strings.NewReader(body))
+	if err != nil {
+		return nil, fmt.Errorf("dlna: build %s request: %w", action, err)
+	}
+	req.Header.Set("Content-Type", `text/xml; charset="utf-8"`)
+	req.Header.Set("SOAPAction", fmt.Sprintf("%q", serviceType+"#"+action))
+	req.Header.Set("User-Agent", c.UserAgent)
+
+	httpClient := c.HTTP
+	if httpClient == nil {
+		httpClient = http.DefaultClient
+	}
+	resp, err := httpClient.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("dlna: %s: %w", action, err)
+	}
+	defer resp.Body.Close()
+
+	respBody, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		return nil, fmt.Errorf("dlna: read %s response: %w", action, err)
+	}
+
+	if resp.StatusCode == http.StatusInternalServerError {
+		return nil, parseSOAPFault(respBody, action)
+	}
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("dlna: %s: unexpected status %s", action, resp.Status)
+	}
+	return respBody, nil
+}
+
+// faultEnvelope mirrors the UPnP error body.
+type faultEnvelope struct {
+	XMLName xml.Name `xml:"Envelope"`
+	Body    struct {
+		Fault struct {
+			Detail struct {
+				UPnPError struct {
+					ErrorCode        int    `xml:"errorCode"`
+					ErrorDescription string `xml:"errorDescription"`
+				} `xml:"UPnPError"`
+			} `xml:"detail"`
+		} `xml:"Fault"`
+	} `xml:"Body"`
+}
+
+// parseSOAPFault extracts the error code from a SOAP fault.
+func parseSOAPFault(body []byte, action string) error {
+	var env faultEnvelope
+	if err := xml.Unmarshal(body, &env); err != nil {
+		return &SOAPError{Code: 0, Description: "unparseable SOAP fault", Action: action}
+	}
+	code := env.Body.Fault.Detail.UPnPError.ErrorCode
+	desc := env.Body.Fault.Detail.UPnPError.ErrorDescription
+	if desc == "" {
+		desc = "unknown error"
+	}
+	return &SOAPError{Code: ErrorCode(code), Description: desc, Action: action}
+}
+
+// avTransport is the AVTransport service type.
+const avTransport = "urn:schemas-upnp-org:service:AVTransport:1"
+
+// renderingControl is the RenderingControl service type.
+const renderingControl = "urn:schemas-upnp-org:service:RenderingControl:1"
+
+// connectionManager is the ConnectionManager service type.
+const connectionManager = "urn:schemas-upnp-org:service:ConnectionManager:1"
+
+// Stop sends a Stop action.
+//
+// This is sent before every SetAVTransportURI. Per the AVTransport spec the
+// action is only legal in the STOPPED or NO_MEDIA_PRESENT state, and a
+// renderer that was stopped with the TV's own remote stays locked
+// otherwise. A fault here is benign — Stop on an idle transport may
+// legitimately fail — so the error is swallowed.
+func (c *Client) Stop(ctx context.Context) error {
+	_, err := c.call(ctx, c.ControlURL, avTransport, "Stop",
+		"<InstanceID>0</InstanceID>")
+	return err
+}
+
+// SetAVTransportURI loads media into the renderer.
+func (c *Client) SetAVTransportURI(ctx context.Context, uri, metadata string) error {
+	args := fmt.Sprintf(
+		"<InstanceID>0</InstanceID><CurrentURI>%s</CurrentURI><CurrentURIMetaData>%s</CurrentURIMetaData>",
+		escapeXML(uri), escapeXML(metadata))
+	_, err := c.call(ctx, c.ControlURL, avTransport, "SetAVTransportURI", args)
+	return err
+}
+
+// Play starts playback.
+func (c *Client) Play(ctx context.Context) error {
+	_, err := c.call(ctx, c.ControlURL, avTransport, "Play",
+		"<InstanceID>0</InstanceID><Speed>1</Speed>")
+	return err
+}
+
+// Pause pauses playback.
+func (c *Client) Pause(ctx context.Context) error {
+	_, err := c.call(ctx, c.ControlURL, avTransport, "Pause",
+		"<InstanceID>0</InstanceID>")
+	return err
+}
+
+// Seek moves the playback position.
+//
+// unit is "REL_TIME" or "ABS_TIME"; target is a time in the h:mm:ss format.
+func (c *Client) Seek(ctx context.Context, unit, target string) error {
+	args := fmt.Sprintf("<InstanceID>0</InstanceID><Unit>%s</Unit><Target>%s</Target>",
+		escapeXML(unit), escapeXML(target))
+	_, err := c.call(ctx, c.ControlURL, avTransport, "Seek", args)
+	return err
+}
+
+// TransportState is a renderer's current transport state.
+type TransportState string
+
+const (
+	StateStopped        TransportState = "STOPPED"
+	StatePlaying        TransportState = "PLAYING"
+	StatePaused         TransportState = "PAUSED"
+	StateTransitioning  TransportState = "TRANSITIONING"
+	StateNoMediaPresent TransportState = "NO_MEDIA_PRESENT"
+)
+
+// GetTransportInfo returns the current transport state.
+func (c *Client) GetTransportInfo(ctx context.Context) (TransportState, error) {
+	body, err := c.call(ctx, c.ControlURL, avTransport, "GetTransportInfo",
+		"<InstanceID>0</InstanceID>")
+	if err != nil {
+		return "", err
+	}
+	var resp struct {
+		XMLName xml.Name `xml:"Body"`
+		Resp    struct {
+			CurrentTransportState string `xml:"CurrentTransportState"`
+		} `xml:"GetTransportInfoResponse"`
+	}
+	if err := xml.Unmarshal(body, &resp); err != nil {
+		return "", fmt.Errorf("dlna: parse GetTransportInfo: %w", err)
+	}
+	return TransportState(strings.TrimSpace(resp.Resp.CurrentTransportState)), nil
+}
+
+// PositionInfo is the renderer's playback position.
+type PositionInfo struct {
+	// RelTime is the position as h:mm:ss.
+	RelTime string
+
+	// TrackDuration is the total duration as h:mm:ss.
+	TrackDuration string
+}
+
+// GetPositionInfo returns the playback position and duration.
+func (c *Client) GetPositionInfo(ctx context.Context) (PositionInfo, error) {
+	body, err := c.call(ctx, c.ControlURL, avTransport, "GetPositionInfo",
+		"<InstanceID>0</InstanceID>")
+	if err != nil {
+		return PositionInfo{}, err
+	}
+	var resp struct {
+		XMLName xml.Name `xml:"Body"`
+		Resp    struct {
+			RelTime       string `xml:"RelTime"`
+			TrackDuration string `xml:"TrackDuration"`
+			AbsTime       string `xml:"AbsTime"`
+		} `xml:"GetPositionInfoResponse"`
+	}
+	if err := xml.Unmarshal(body, &resp); err != nil {
+		return PositionInfo{}, fmt.Errorf("dlna: parse GetPositionInfo: %w", err)
+	}
+	return PositionInfo{
+		RelTime:       strings.TrimSpace(resp.Resp.RelTime),
+		TrackDuration: strings.TrimSpace(resp.Resp.TrackDuration),
+	}, nil
+}
+
+// ProtocolInfo holds the renderer's Source and Sink lists.
+type ProtocolInfo struct {
+	Source string
+	Sink   string
+}
+
+// GetProtocolInfo returns the renderer's advertised protocol support.
+//
+// The Sink list is advisory only. Renderers routinely mislist formats,
+// declaring DLNA profiles they cannot decode and omitting ones they can, so
+// this informs the negotiation rather than deciding it.
+func (c *Client) GetProtocolInfo(ctx context.Context) (ProtocolInfo, error) {
+	body, err := c.call(ctx, c.ConnectionManagerURL, connectionManager, "GetProtocolInfo", "")
+	if err != nil {
+		return ProtocolInfo{}, err
+	}
+	var resp struct {
+		XMLName xml.Name `xml:"Body"`
+		Resp    struct {
+			Source string `xml:"Source"`
+			Sink   string `xml:"Sink"`
+		} `xml:"GetProtocolInfoResponse"`
+	}
+	if err := xml.Unmarshal(body, &resp); err != nil {
+		return ProtocolInfo{}, fmt.Errorf("dlna: parse GetProtocolInfo: %w", err)
+	}
+	return ProtocolInfo{Source: resp.Resp.Source, Sink: resp.Resp.Sink}, nil
+}
+
+// GetVolume returns the renderer's volume, 0 to 100.
+func (c *Client) GetVolume(ctx context.Context) (int, error) {
+	body, err := c.call(ctx, c.RenderingControlURL, renderingControl, "GetVolume",
+		"<InstanceID>0</InstanceID><Channel>Master</Channel>")
+	if err != nil {
+		return 0, err
+	}
+	var resp struct {
+		XMLName xml.Name `xml:"Body"`
+		Resp    struct {
+			CurrentVolume int `xml:"CurrentVolume"`
+		} `xml:"GetVolumeResponse"`
+	}
+	if err := xml.Unmarshal(body, &resp); err != nil {
+		return 0, fmt.Errorf("dlna: parse GetVolume: %w", err)
+	}
+	return resp.Resp.CurrentVolume, nil
+}
+
+// SetVolume sets the renderer's volume, 0 to 100.
+func (c *Client) SetVolume(ctx context.Context, level int) error {
+	if level < 0 {
+		level = 0
+	}
+	if level > 100 {
+		level = 100
+	}
+	args := fmt.Sprintf("<InstanceID>0</InstanceID><Channel>Master</Channel><DesiredVolume>%d</DesiredVolume>", level)
+	_, err := c.call(ctx, c.RenderingControlURL, renderingControl, "SetVolume", args)
+	return err
+}
+
+// SetMute mutes or unmutes the renderer.
+func (c *Client) SetMute(ctx context.Context, on bool) error {
+	value := "0"
+	if on {
+		value = "1"
+	}
+	args := fmt.Sprintf("<InstanceID>0</InstanceID><Channel>Master</Channel><DesiredMute>%s</DesiredMute>", value)
+	_, err := c.call(ctx, c.RenderingControlURL, renderingControl, "SetMute", args)
+	return err
+}
+
+// escapeXML escapes a string for inclusion in an XML document.
+//
+// The DIDL-Lite metadata is embedded in the SOAP body as a string value, so
+// it must be escaped. Doing it wrong produces a renderer that silently
+// ignores the metadata.
+func escapeXML(s string) string {
+	var buf bytes.Buffer
+	if err := xml.EscapeText(&buf, []byte(s)); err != nil {
+		return ""
+	}
+	return buf.String()
+}
+
+// joinURL resolves a possibly-relative control URL against a base.
+func joinURL(base, ref string) string {
+	if ref == "" {
+		return ""
+	}
+	b, err := url.Parse(base)
+	if err != nil {
+		return ref
+	}
+	r, err := url.Parse(ref)
+	if err != nil {
+		return ref
+	}
+	return b.ResolveReference(r).String()
+}

@@ -143,7 +143,7 @@ type DeliveryPlan struct {
     Reason         string         // "Samsung TV cannot decode DTS-HD audio"
     VideoAction    Action         // Copy | Transcode
     AudioAction    Action         // Copy | Transcode
-    SubtitleAction SubtitleAction // None | Native | Sidecar | Embed | Burn
+    SubtitleAction SubtitleAction // None | StyledOverlay | Native | Sidecar | Embed | Burn
     Target         TargetProfile  // codec, resolution, bitrate, audio codec
     Warnings       []string
 }
@@ -412,6 +412,7 @@ The short version, from the transcoding layer's point of view:
 | Action | Meaning |
 |---|---|
 | `None` | No subtitles requested. |
+| `StyledOverlay` | Composited into a live video stream with the user's style. Requires a video re-encode. |
 | `Native` | Delivered as a separate track by the protocol (Cast). |
 | `Sidecar` | Served as a separate URL with the vendor's headers (DLNA). |
 | `Embed` | Remuxed into the container. A remux, not a transcode. |

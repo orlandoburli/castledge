@@ -335,6 +335,13 @@ See [`SUBTITLES.md`](SUBTITLES.md) for the full design.
 | FR-SUB-17 | **Must** let the user change the subtitle track during playback. On Cast this is instant; on DLNA it restarts playback at the current position. |
 | FR-SUB-18 | Must | support image-based subtitles (PGS, VobSub) via burn-in, since they cannot be muxed as text. |
 | FR-SUB-19 | Could | download subtitles from an online provider. Deferred; the schema is ready. |
+| FR-SUB-20 | **Must** offer a **styled overlay** mode: StreamCast composites the subtitle layer into a live video stream using the user's font, size, and colour settings, because a DLNA renderer draws subtitles with its own styling and offers no protocol-level control over it. |
+| FR-SUB-21 | **Must** default to native rendering (fast, no re-encode) and treat styled overlay as an explicit opt-in, stating its cost before the cast starts. |
+| FR-SUB-22 | **Must** carry the style settings in the cast request, not as a global preference, so different casts can be styled differently. |
+| FR-SUB-23 | **Must** apply the style as libass `force_style` overrides, with colours stored as `0xAARRGGBB`. |
+| FR-SUB-24 | **Must** verify a usable font is available before rendering a styled overlay, and report clearly when none is. |
+| FR-SUB-25 | Must | support a per-language style override. |
+| FR-SUB-26 | Must | provide a live preview of the style in the admin UI. |
 
 ### 6.4 Capability negotiation and transcoding — FR-TRANS
 
@@ -385,6 +392,24 @@ See [`SUBTITLES.md`](SUBTITLES.md) for the full design.
 | FR-UI-9 | Should | remember the last-used device and pre-select it. |
 | FR-UI-10 | Should | provide a system tray / menu bar presence on macOS. |
 | FR-UI-11 | Could | ship a native desktop shell (Tauri/Electron) around the web UI. |
+
+### 6.5a Media Server (DMS) — FR-DMS
+
+The user browses the catalogue **from the TV**. See
+[ADR-027](DECISIONS.md#adr-027-streamcast-is-a-media-server-dms-as-well-as-a-media-renderer-client).
+
+| ID | Requirement |
+|---|---|
+| FR-DMS-1 | **Must** implement a UPnP `ContentDirectory:1` service so a TV can browse the catalogue using its own menus and remote. |
+| FR-DMS-2 | **Must** publish libraries, folders, series, seasons, episodes, and movies as `object.container` and `object.item.videoItem` objects with correct `upnp:class` values. |
+| FR-DMS-3 | **Must** serve the same catalogue the web UI shows — one source of truth. |
+| FR-DMS-4 | **Must** include `dc:title`, `upnp:genre`, `upnp:albumArtURI`, and `res` elements carrying `duration`, `size`, and `protocolInfo`. |
+| FR-DMS-5 | **Must** resolve a browsed item to a playable media URL served by the same media server the renderer client uses. |
+| FR-DMS-6 | **Must** expose artwork so the TV renders poster art in its own menu. |
+| FR-DMS-7 | **Must** support `Browse` metadata filtering and sorting, so the TV's A–Z menus work. |
+| FR-DMS-8 | **Must** publish `ContentDirectory` change notifications, so a rescan is reflected without restarting StreamCast. |
+| FR-DMS-9 | **Must** publish a root device description and the SCPDs the services need. |
+| FR-DMS-10 | Must | allow the catalogue published to the TV to be restricted independently of the admin UI. |
 
 ### 6.6a Library, metadata, and catalog — FR-LIB
 
