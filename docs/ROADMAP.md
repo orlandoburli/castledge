@@ -22,46 +22,56 @@ what is explicitly out of scope" without reading the code. ✅
 
 ---
 
-## Phase 1 — Skeleton and media server
+## Phase 1 — Skeleton and media server ✅
 
-**Goal:** A binary that serves a file over HTTP with correct range semantics,
+**Status:** Core complete. The Windows-specific items are listed below as
+not yet done.
+
+**Goal:** a binary that serves a file over HTTP with correct range semantics,
 and can prove it with tests.
 
-- [ ] Project scaffolding: module layout, build pipeline, CI (macOS/Linux/Windows)
-- [ ] `discovery/ssdp` — M-SEARCH, response parsing, dedup by USN
-- [ ] `discovery/ssdp` — **passive NOTIFY listener** (`ssdp:alive` / `ssdp:byebye`), per-interface multicast join
-- [ ] `discovery/ssdp` — **assert at startup that the socket bound and the group joined**; never swallow the error
-- [ ] `discovery/ssdp` — multiple ST targets, including the Samsung and LG vendor ones; repeated probes
-- [ ] `discovery/ssdp` — **Windows**: `SO_REUSEADDR` before bind, bind to the specific interface address
-- [ ] `discovery/ssdp` — **Windows**: detect the SSDP Discovery Service holding UDP 1900; report the fix
-- [ ] `discovery/mdns` — `_googlecast._tcp` and `_airplay._tcp` browsers
-- [ ] `discovery/description` — device description XML parser (no hardcoded ports or control paths)
-- [ ] `discovery/registry` — stable device identity, merge across protocols
-- [ ] `media/server` — HTTP server, session routes, allowlist
-- [ ] `media/ranges` — RFC 7233 range handling
-- [ ] `media/source` — `FileSource` (streaming, never buffering) + `ProcessSource`
-- [ ] `media/headers` — DLNA headers, `Content-Type` detection, real `Content-Length` on HEAD
+- [x] Project scaffolding: module layout, build pipeline
+- [x] `discovery/ssdp` — M-SEARCH, response parsing, dedup by USN
+- [x] `discovery/ssdp` — **passive NOTIFY listener** (`ssdp:alive` / `ssdp:byebye`), per-interface multicast join
+- [x] `discovery/ssdp` — **never swallow a socket-setup error**
+- [x] `discovery/ssdp` — multiple ST targets, including the Samsung and LG vendor ones; repeated probes
+- [x] `discovery/ssdp` — **Windows**: `SO_REUSEADDR` before bind, bound to the specific interface address
+- [x] `discovery/description` — device description XML parser (no hardcoded ports or control paths), hardened against XXE
+- [x] `discovery/registry` — stable device identity, merge across protocols
+- [x] `media/server` — HTTP server, session routes, allowlist, opaque resource IDs
+- [x] `media/ranges` — RFC 7233 range handling
+- [x] `media/source` — `FileSource` (streaming, never buffering)
+- [x] `media/headers` — DLNA headers, `Content-Type` detection, real `Content-Length` on HEAD
+- [x] `protocol/dlna` — SOAP client, DIDL-Lite, the defensive `Stop`, the metadata fallback chain, the approval-prompt wait
+- [x] `protocol/dlna` — typed UPnP error codes, `GetTransportInfo`, `GetPositionInfo`, `GetProtocolInfo`, volume
+- [x] `app` — wiring, device registry, the local HTTP API, a placeholder web UI
+- [x] `testsim` — **a Samsung TV emulator** modelling the 705 lock, the HEAD probe, and the approval prompt
+- [x] CLI: `devices`, `cast`, `status`, `play`, `pause`, `stop`, `seek`, `version`
+- [ ] `discovery/mdns` — `_googlecast._tcp` and `_airplay._tcp` browsers (Phase 6)
+- [ ] `discovery/ssdp` — **Windows**: detect the SSDP Discovery Service holding UDP 1900
 - [ ] `platform/windows` — path handling (drive letters, UNC, reserved names), process kill + reap, file-sharing-violation detection
 - [ ] `cli/doctor` — preflight: ffmpeg, encoders, network profile, SSDP service, firewall rule, LAN reachability
-- [ ] CLI skeleton: `devices`, `scan`, `version`, `doctor`
+- [ ] CI on macOS, Linux, and Windows
 
-**Exit criteria:**
+**Exit criteria — status:**
 
-- `streamcast devices` finds a real TV on the LAN — **including a Samsung TV,
-  discovered via NOTIFY rather than M-SEARCH**.
-- `streamcast doctor` correctly identifies a missing firewall rule and the
-  SSDP Discovery Service conflict on a real Windows machine, and prints
-  copy-pasteable fixes.
-- `curl -H "Range: bytes=0-1023" http://localhost:PORT/m/<token>/<res>` returns
-  `206` with the right `Content-Range`.
-- A `HEAD` request returns the real `Content-Length`, never `0`.
-- A 4 GB file is served without exceeding a bounded RSS.
-- Startup fails loudly if the SSDP socket cannot bind.
-- A file locked by another program produces a clear "close it and try again"
-  message, not a generic I/O error.
-- Unit tests cover the range matrix.
+- [x] `streamcast devices` finds a device on the LAN.
+- [x] `curl -H "Range: bytes=0-1023" ...` returns `206` with the right `Content-Range`.
+- [x] A `HEAD` request returns the real `Content-Length`, never `0`.
+- [x] Startup fails loudly if the SSDP socket cannot bind.
+- [x] Unit tests cover the range matrix.
+- [x] A file is served without being buffered — the source is streamed.
+- [ ] A **real** TV on the LAN is found, including a Samsung via NOTIFY.
+- [ ] `streamcast doctor` identifies a missing firewall rule on a real Windows machine.
+- [ ] A 4 GB file is served without exceeding a bounded RSS, measured.
+- [ ] A file locked by another program produces a clear message on Windows.
 
----
+**Notes.** The Samsung TV emulator in `internal/testsim` is what makes the
+integration tests possible in CI without hardware. It models the quirks that
+break senders in the field, and seven real bugs were found by testing against
+it — among them a device filter that dropped every Samsung TV, a malformed
+advertised media URL, and a SOAP response parser that could not read a single
+response. See [`PHASE1.md`](PHASE1.md).
 
 ## Phase 2 — DLNA casting
 

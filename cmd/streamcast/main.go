@@ -174,7 +174,7 @@ func runServe(ctx context.Context, args []string) error {
 	defer a.Shutdown()
 
 	fmt.Printf("StreamCast is running.\n")
-	fmt.Printf("  Web UI:    http://%s\n", a.WebURL())
+	fmt.Printf("  Web UI:    %s\n", a.WebURL())
 	fmt.Printf("  Media URL: %s\n", a.MediaBaseURL())
 	fmt.Printf("  Devices:   %d found\n", a.DeviceCount())
 	fmt.Printf("\nPress Ctrl+C to stop.\n")
