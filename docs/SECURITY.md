@@ -205,8 +205,16 @@ A compromised renderer could send hostile responses. The parser hardening in
 - ffmpeg is the highest-risk dependency. It parses attacker-supplied media.
   StreamCast cannot fix that; it can only keep ffmpeg updated, not pass
   untrusted files to a shell, and not run with elevated privileges.
-- Subtitle files (`.srt`) are read by ffmpeg's subtitle filter. They are
-  user-selected, but a hostile `.srt` is still an input.
+- Subtitle files (`.srt`, `.ass`) are read by ffmpeg's subtitle filter. They
+  are user-selected, but a hostile subtitle is still an input. Note that the
+  `subtitles` filter argument is parsed as a **filter graph** — so the path
+  and the `force_style` block must be escaped carefully, and a naive
+  concatenation of a filename into the filter string is an injection point.
+  Stage the subtitle at a simple path and validate it rather than
+  interpolating user-controlled text into a filter graph.
+- The `force_style` block contains commas, which the filter parser treats as
+  separators. It must be wrapped so its contents cannot terminate the block
+  early and inject another filter.
 
 ### 2.8 Privacy
 
@@ -235,6 +243,11 @@ A compromised renderer could send hostile responses. The parser hardening in
 - [ ] ffmpeg is invoked with an argument vector, never through a shell.
 - [ ] ffmpeg processes are killed and reaped on stop, seek, teardown, and exit.
 - [ ] The web UI binds to `127.0.0.1` by default.
+- [ ] Subtitle responses carry a definite, correct `Content-Length` and are
+      never chunked.
+- [ ] Subtitle paths are validated and staged at a safe path; no
+      user-controlled text is interpolated into an ffmpeg filter graph
+      unescaped.
 - [ ] Enabling `lan_access` requires a token, or the UI clearly warns.
 - [ ] The web UI escapes all device-supplied strings.
 - [ ] No secrets, tokens, or file paths are written to logs at `info` level.

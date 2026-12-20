@@ -294,6 +294,25 @@ away, and matching enriches it progressively in the background.
 
 See [`LIBRARY.md`](LIBRARY.md).
 
+### 3.7a `subtitle` (discovery, conversion, delivery)
+
+**Responsibility:** find subtitle tracks, convert them, and decide how each
+one will reach the TV.
+
+| Component | Detail |
+|---|---|
+| `discovery` | Sidecar matching (exact, language-tagged, forced) and embedded track enumeration. Runs during the library scan. |
+| `convert` | ASS/SSA/MicroDVD/TTML → SRT/VTT via ffmpeg. Encoding detection for non-UTF-8 files. |
+| `plan` | The delivery decision: native track → sidecar → embedded remux → burn-in. Per device and per protocol. |
+| `burn` | The burn-in pipeline, with the Windows path-escaping workaround and a font availability check. |
+
+Delivery is protocol-specific and lives in the adapters: the DLNA adapter
+emits the subtitle `<res>` and Samsung's `sec:CaptionInfoEx`; the Cast adapter
+emits a WebVTT track. The subtitle module owns the *decision* and the
+*content*; the adapters own the *wire format*.
+
+See [`SUBTITLES.md`](SUBTITLES.md).
+
 ### 3.8 `ui` (web) and `cli`
 
 - **`web`** — a local HTTP server exposing a REST API plus an SSE event stream.

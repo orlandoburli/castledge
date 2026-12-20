@@ -812,3 +812,90 @@ are TMDB (the de facto standard, excellent coverage and artwork) and TVmaze
   optional credits.
 - The provider list is configurable, so a third provider can be added
   without touching the matcher.
+
+---
+
+## ADR-025: Subtitles are a first-class feature, not a casting detail
+
+**Status:** Accepted.
+
+**Context.** The first draft of the spec treated subtitles as a Should-tier
+detail of the transcoding layer: "support external sidecar subtitles by
+burning them in, since DLNA renderers generally cannot display external
+subtitles."
+
+That was wrong in its framing. Subtitles are a distinct feature with a
+distinct protocol problem, and the user named it explicitly.
+
+**Decision.** Subtitles get their own design document
+([`SUBTITLES.md`](SUBTITLES.md)), their own requirements (FR-SUB-1 … 19),
+their own data model, and their own UI surface. The casting layer gains a
+`SubtitleAction` in the delivery plan, but the subtitle logic lives in its
+own module.
+
+**Rationale.** The problem is not "add a file to the stream" — it is that
+**there is no standard way to select a subtitle track at all.** UPnP AV has
+no such verb. Each vendor invented a private extension, the extensions
+conflict, and the reliable HTTP details (a definite `Content-Length`, the
+`CaptionInfo.sec` header, a `SEC_` User-Agent) are not discoverable from any
+specification. Jellyfin shipped a working subtitle implementation for years
+before someone found that Samsung TVs ignored it because the *HTTP response*
+was wrong, not the metadata.
+
+Treating this as an afterthought would have produced exactly the failure the
+user is trying to avoid.
+
+**Consequences.**
+
+- The subtitle delivery decision is a first-class part of the plan the user
+  sees, with a stated reason.
+- The DLNA default is the **remux-with-embedded-subtitle** path, not
+  sidecar delivery and not burn-in. It is seconds of work, lossless, and far
+  more compatible.
+- Burn-in is the universal fallback and is always opt-in, always explained,
+  and always cached.
+- The library layer discovers sidecar files and embedded tracks so the
+  choices are visible before playback.
+- On Cast, subtitles are a native, switchable track — which makes Cast the
+  better target when subtitles matter.
+
+---
+
+## ADR-026: Subtitle delivery is vendor-specific by nature
+
+**Status:** Accepted.
+
+**Context.** Delivering a sidecar subtitle to a TV requires non-standard
+extensions:
+
+- Samsung: a `sec:CaptionInfoEx` DIDL-Lite element, the `sec` namespace
+  declared on the root element, and a `CaptionInfo.sec` **response** header.
+- Some Samsung renderers additionally branch on the request's `User-Agent`
+  containing `SEC_`.
+- Panasonic-style renderers (some LG models): `pv:subtitleFileUri`.
+- Cast: a WebVTT track with CORS headers.
+
+**Decision.** Implement these extensions explicitly, per vendor, in the
+protocol adapter layer — and document each as a compatibility measure with a
+named source, rather than as if it were part of the standard.
+
+**Rationale.** These are de-facto standards: widely implemented, undocumented,
+and necessary. Pretending the standards cover them would produce a system
+that fails silently on the exact devices it targets. But pretending they
+*are* standard would invite other implementations to rely on them.
+
+The `SEC_` User-Agent is the sharpest example. It is a compatibility shim
+for a specific vendor's firmware, and it is only ever sent on subtitle
+requests — the same reason Jellyfin encodes it as a per-device-profile
+`HttpHeaderInfo` rule rather than a global default.
+
+**Consequences.**
+
+- Each quirk gets a comment naming the device and the source.
+- The `SEC_` User-Agent is scoped to subtitle requests on Samsung targets
+  only. The media requests keep an honest, plain User-Agent.
+- Because these behaviours vary by model year, the device-profile table
+  carries a `subtitleDelivery` field: `native`, `sidecar`, `sidecar-sec`,
+  `embed`, or `none`.
+- The plan shown to the user names the method in plain language — "remuxing
+  the subtitle into the file" — not the vendor extension behind it.

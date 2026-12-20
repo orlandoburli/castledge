@@ -30,6 +30,7 @@ spec and [`docs/ROADMAP.md`](docs/ROADMAP.md) for the plan.
 | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | System design, module layout, data flow |
 | [`docs/WINDOWS.md`](docs/WINDOWS.md) | **Windows: discovery, firewall, ffmpeg, paths, Docker caveats** |
 | [`docs/LIBRARY.md`](docs/LIBRARY.md) | **Library: scanning, metadata matching, artwork, collections, watch state** |
+| [`docs/SUBTITLES.md`](docs/SUBTITLES.md) | **Subtitles: discovery, conversion, per-vendor delivery, burn-in** |
 | [`docs/PROTOCOLS.md`](docs/PROTOCOLS.md) | DLNA/UPnP AV, Cast, AirPlay protocol details |
 | [`docs/DEVICE-COMPATIBILITY.md`](docs/DEVICE-COMPATIBILITY.md) | Samsung and LG capabilities, codec matrices, quirks |
 | [`docs/TRANSCODE.md`](docs/TRANSCODE.md) | Codec negotiation, remux vs transcode, hardware encoders |

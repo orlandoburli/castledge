@@ -76,7 +76,22 @@ Samsung TVs ignore SSDP probes, that a locked transport needs a defensive
 both brands. Those facts are compiled into a maintained compatibility corpus
 rather than rediscovered per user.
 
-### G8 — A defensible position in the ecosystem
+### G8 — Subtitles that actually show up
+
+Subtitles are not a "attach a file and hope" feature. There is no UPnP verb
+for selecting a subtitle track, each vendor has its own non-standard
+extension, and several device generations cannot display sidecar files at
+all.
+
+StreamCast's job is to **work out, per device and per protocol, the delivery
+method that will actually display** — and to fall back to one that always
+does. The order is: native track (Cast) → sidecar with the right headers →
+remux with the subtitle embedded → burn-in. The user is told which one is
+happening and why.
+
+See [`SUBTITLES.md`](SUBTITLES.md).
+
+### G9 — A defensible position in the ecosystem
 Capable tools already exist — most notably `go2tv` (MIT), `anycast` (MIT), and
 `dapple` (MIT). StreamCast's position is the intersection that is currently
 empty: **permissively licensed, macOS-native, video-file-first, DLNA-first,
@@ -92,7 +107,7 @@ so scope creep can be rejected with a citation.
 | Multi-user accounts with separate libraries, watch state, or parental controls | This is a single-user, self-hosted tool. Jellyfin does this properly; duplicating it adds enormous surface for little value. |
 | Syncing watch state between devices or installations | Requires a server and an account — the same reason as above. |
 | Streaming remote content (IPTV, live streams, YouTube) | This is still a *local* library. Casting a plain `http(s)://` URL to a device is in scope and cheap; building a remote-content pipeline is a separate product. |
-| Subtitle downloading and matching | A real feature, but a large separate subsystem. Sidecar and embedded subtitles are handled by the casting layer. |
+| Subtitle downloading and matching | A real feature, but a separate subsystem: accounts, API keys, matching, legal grey areas. Local sidecar and embedded subtitles are fully supported. |
 | Screen mirroring (Miracast/WFD, screen capture, live desktop) | Different product. Live streaming of a display is a separate technical domain from sending a file. |
 | Live camera / webcam streaming to TV | Same reason. |
 | DRM playback (Widevine, PlayReady) | Out of scope and legally fraught. StreamCast plays files the user already has. |
@@ -294,6 +309,32 @@ Numbering is `FR-<area>-<n>`. "Must" = v1 release blocker.
 | FR-PROTO-15 | Should | support GENA event subscription (`LastChange`) to receive transport state changes instead of polling. |
 | FR-PROTO-16 | Should | support AirPlay video (mDNS `_airplay._tcp` discovery + a minimal video playback handshake). |
 | FR-PROTO-17 | Could | support DIAL (Roku, Google TV) and Roku ECP. |
+
+### 6.3a Subtitles — FR-SUB
+
+See [`SUBTITLES.md`](SUBTITLES.md) for the full design.
+
+| ID | Requirement |
+|---|---|
+| FR-SUB-1 | **Must** discover sidecar subtitle files next to the media (`basename.srt`, `basename.en.srt`, `basename.pt-BR.srt`, `basename.en.forced.srt`) and associate them with the correct media item. |
+| FR-SUB-2 | **Must** list the **embedded** subtitle tracks of a media file, with their language, title, and codec, and let the user select one. |
+| FR-SUB-3 | **Must** support SubRip (`.srt`) and WebVTT (`.vtt`) as native inputs, and convert ASS/SSA, MicroDVD, TTML, and PJS via ffmpeg. |
+| FR-SUB-4 | **Must** handle non-UTF-8 sidecar files (Latin-1, Windows-1252) and always serve UTF-8. |
+| FR-SUB-5 | **Must** deliver subtitles to **Google Cast** as a WebVTT track with `trackContentType: "text/vtt"`, the correct `activeTrackIds`, and **CORS headers** on the subtitle resource. |
+| FR-SUB-6 | **Must** deliver subtitles over **DLNA** using a subtitle `<res>` element with `protocolInfo` of `text/srt` (or `application/x-srt`), **and** Samsung's non-standard `sec:CaptionInfoEx` element with the `sec` namespace declared. |
+| FR-SUB-7 | **Must** serve the subtitle resource with `Content-Type`, a **correct non-zero `Content-Length`**, `Accept-Ranges: bytes`, and the `CaptionInfo.sec` response header. The response must **not** be chunked. |
+| FR-SUB-8 | **Must** send a `User-Agent` containing `SEC_` on subtitle requests — some Samsung renderers branch on it. |
+| FR-SUB-9 | **Must** offer a **remux that embeds the subtitle into the container** as the default DLNA strategy. It is fast, lossless, and works on far more TVs than sidecar delivery. |
+| FR-SUB-10 | **Must** offer **burn-in** as the universal fallback, rendering the subtitle into the video. |
+| FR-SUB-11 | **Must** never burn in when a remux will work. The decision tree is: native track → sidecar → embedded remux → burn-in. |
+| FR-SUB-12 | **Must** report the chosen delivery mode and the reason for it in the plan shown to the user before playback. |
+| FR-SUB-13 | **Must** support a user-adjustable subtitle **offset** (±0.5 s steps), applied when the subtitle is prepared so it works for sidecar delivery too. |
+| FR-SUB-14 | **Must** handle the Windows path-escaping problem in the `subtitles` filter — a path containing `:` or `\` must be escaped or, preferably, staged at a simple ASCII path. |
+| FR-SUB-15 | **Must** verify a usable font exists before a burn-in, and report clearly when none is available. |
+| FR-SUB-16 | **Must** cache burn-in results, keyed by source, subtitle content hash, style, and encoder. |
+| FR-SUB-17 | **Must** let the user change the subtitle track during playback. On Cast this is instant; on DLNA it restarts playback at the current position. |
+| FR-SUB-18 | Must | support image-based subtitles (PGS, VobSub) via burn-in, since they cannot be muxed as text. |
+| FR-SUB-19 | Could | download subtitles from an online provider. Deferred; the schema is ready. |
 
 ### 6.4 Capability negotiation and transcoding — FR-TRANS
 

@@ -292,6 +292,31 @@ The `CurrentURIMetaData` argument is a DIDL-Lite XML document. It must be
 
 **Important:** `id` and `parentID` are required attributes on `<item>`.
 
+**Subtitles are advertised with a second `<res>` element:**
+
+```xml
+<res protocolInfo="http-get:*:text/srt:*">http://192.168.1.10:PORT/m/tok/sub</res>
+```
+
+Some renderers want `application/x-srt` instead of `text/srt` — try both.
+
+**Samsung's non-standard extension** goes inside the `<item>` and requires
+the `sec` namespace on the root element:
+
+```xml
+<DIDL-Lite xmlns="urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/"
+           xmlns:sec="http://www.sec.co.kr/">
+  ...
+  <sec:CaptionInfoEx sec:type="srt"
+                     protocolInfo="http-get:*:application/x-srt:*">
+    http://192.168.1.10:PORT/m/tok/sub
+  </sec:CaptionInfoEx>
+```
+
+See [`SUBTITLES.md`](SUBTITLES.md) for the full delivery story, including the
+HTTP response requirements that decide whether the TV fetches the file at
+all.
+
 ### 2.5 protocolInfo and the DLNA fields
 
 The fourth field of `protocolInfo` carries the DLNA extensions:
@@ -354,6 +379,12 @@ Plus, when a sidecar subtitle is attached:
 ```http
 CaptionInfo.sec: ServiceName=Samsung;ServiceType=Sec;Name=English;Type=Subtitle
 ```
+
+**For a subtitle response, `Content-Length` must be correct and non-zero, and
+the response must not be chunked.** Some Samsung firmware mis-parses chunked
+subtitle responses, and a zero length makes the TV reject the file. Some
+renderers also branch on the request's `User-Agent` containing `SEC_`.
+Details in [`SUBTITLES.md` §3.4](SUBTITLES.md#34-the-critical-detail-the-http-request-must-look-right).
 
 Some renderers require `HEAD` to succeed before they will accept
 `SetAVTransportURI`; without it, Samsung returns **716 Resource not found**.
@@ -621,8 +652,12 @@ To dismiss the Default Media Receiver from the TV screen, send `STOP` to
 
 - The Cast receiver pulls over HTTP exactly like DLNA. Same media server,
   same range support.
-- Cast handles external subtitle sidecars more gracefully than DLNA — the
-  receiver accepts a `subtitle` field pointing at a WebVTT URL.
+- Cast handles external subtitles natively and switchably: the `LOAD` payload
+  carries a `tracks` array with a WebVTT track, `activeTrackIds` selects it,
+  and `EDIT_TRACKS_INFO` changes it later. The subtitle resource **must**
+  serve CORS headers (`Access-Control-Allow-Origin: *`) because the receiver
+  is a web player. Only `text/vtt` is accepted — SRT must be converted.
+  See [`SUBTITLES.md` §3.7](SUBTITLES.md#37-google-cast--webvtt-tracks).
 - `mediaSessionId` is a small integer local to the receiver's media namespace.
 
 ---

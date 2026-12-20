@@ -47,6 +47,7 @@ internal/
   capability/            ffprobe wrapper, device profiles, negotiator
   transcode/             ffmpeg pipeline, encoder selection, cache
   library/               scanner, naming, SQLite index, metadata, artwork
+  subtitle/              discovery, conversion, delivery planning, burn-in
   session/               Orchestration: pick → negotiate → cast → control
   ui/                    HTTP API, SSE, static asset serving
   config/                Configuration loading and precedence
@@ -75,6 +76,7 @@ These areas need care. If you touch them, read the linked document first.
 | Range handling | [`PROTOCOLS.md`](PROTOCOLS.md#5-http-range-semantics) | Must never buffer a whole file. |
 | Negotiation | [`TRANSCODE.md`](TRANSCODE.md) | The "never re-encode video needlessly" rule is enforced by a test. |
 | Library scanning | [`LIBRARY.md`](LIBRARY.md) | Never drop a file. An unmatched file is still playable. |
+| Subtitles | [`SUBTITLES.md`](SUBTITLES.md) | The `subtitles` filter parses its argument as a filter graph — a Windows path breaks it. |
 | XML parsing | [`SECURITY.md`](SECURITY.md#24-untrusted-device-responses) | Harden against XXE. |
 | Process management | [`TRANSCODE.md`](TRANSCODE.md#33-transcode) | ffmpeg must never be leaked or invoked via a shell. |
 

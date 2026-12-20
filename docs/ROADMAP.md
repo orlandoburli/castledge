@@ -124,7 +124,8 @@ and can prove it with tests.
 - [ ] `transcode/remux` — container changes, faststart, MPEG-TS
 - [ ] `transcode/cache` — on-disk cache with LRU eviction
 - [ ] `transcode/seek` — restart the transcode at a seek target
-- [ ] Subtitle burn-in (SRT/VTT)
+- [ ] `transcode/subtitle` — remux with the subtitle embedded (the DLNA default)
+- [ ] `transcode/burn` — burn-in, with the Windows path-escaping fix and a font check
 - [ ] Integration tests with generated fixtures
 
 **Exit criteria:**
@@ -247,6 +248,34 @@ and can prove it with tests.
 
 ---
 
+## Phase 10 — Subtitles
+
+**Goal:** subtitles that actually appear on the TV.
+
+- [ ] `library/subtitles` — sidecar discovery (`.srt`, `.vtt`, `.ass`, `.ssa`, `.sub`, `.ttml`, `.sup`), language tags, forced flags
+- [ ] `subtitle/convert` — ASS/SSA/MicroDVD/TTML → SRT/VTT via ffmpeg; encoding detection (Latin-1 → UTF-8)
+- [ ] `subtitle/plan` — the delivery decision tree: native → sidecar → embed → burn
+- [ ] `protocol/dlna` — subtitle `<res>` element and Samsung's `sec:CaptionInfoEx`
+- [ ] `protocol/dlna` — `CaptionInfo.sec` response header, definite `Content-Length`, no chunking, `SEC_` User-Agent on subtitle requests
+- [ ] `protocol/cast` — WebVTT track, `activeTrackIds`, `EDIT_TRACKS_INFO`, CORS headers
+- [ ] `media/subtitles` — the subtitle resource endpoint with the right headers
+- [ ] `api/subtitles` — list tracks, select a track, set the offset, change track mid-playback
+- [ ] `ui/subtitles` — the track selector, the offset slider, and the delivery-mode explanation
+- [ ] `transcode/cache` — burn-in cache keyed by source + subtitle hash + style
+- [ ] Tests: sidecar matching matrix, SRT→VTT conversion, DIDL-Lite generation, header assertions, burn-in escaping, remux integrity
+
+**Exit criteria:**
+
+- A sidecar `.srt` plays with subtitles on a Samsung TV and an LG TV, or the
+  app falls back to embedding it and says so.
+- A Cast target shows subtitles as a native, switchable track.
+- The user can change the subtitle track during playback and adjust the offset.
+- A burn-in produces correct output on Windows despite the path escaping, and
+  reports clearly when no usable font exists.
+- The delivery mode is shown to the user before playback, with the reason.
+
+---
+
 ## Milestone summary
 
 | Phase | Deliverable | Risk |
@@ -261,6 +290,7 @@ and can prove it with tests.
 | 7 | Release | Low |
 | 8 | Library scan and index | Medium — naming variety |
 | 9 | Metadata, artwork, collections | Medium — matching accuracy |
+| 10 | Subtitles | High — no standard, vendor quirks |
 
 **Note on ordering.** Phases 1–7 deliver the *casting* product: pick a file,
 send it to a TV. Phases 8–9 deliver the *library* product: browse, organise,
@@ -293,6 +323,7 @@ Every requirement from [`SPEC.md`](SPEC.md) maps to a phase that delivers it.
 | 7 | FR-PROTO-16, FR-UI-9, FR-UI-10, FR-UI-11, FR-CFG-8, FR-CFG-13, FR-CFG-14, FR-CTRL-8, FR-TRANS-16, FR-PRIV-6, FR-DISC-9 |
 | 8 | FR-LIB-1, FR-LIB-2, FR-LIB-3, FR-LIB-4, FR-LIB-16, FR-LIB-19, FR-LIB-20, FR-LIB-21, FR-LIB-22 |
 | 9 | FR-LIB-5 … FR-LIB-15, FR-LIB-17, FR-LIB-18, FR-LIB-23, FR-LIB-24 |
+| 10 | FR-SUB-1 … FR-SUB-19 |
 
 **Requirements not yet assigned to a phase** — deliberately deferred, and
 listed here so nothing is silently dropped:
@@ -305,6 +336,7 @@ listed here so nothing is silently dropped:
 | FR-PROTO-17 (DIAL / Roku ECP) | Post-v1 protocol adapters. |
 | FR-SRV-11, FR-SRV-12 | `If-Range` and `CaptionInfo.sec` are Should-tier; scheduled for Phase 7 alongside the subtitle work. |
 | FR-LIB-24 (import watch state from Jellyfin/Plex) | A convenience for people migrating; post-v1. |
+| FR-SUB-19 (download subtitles online) | A separate subsystem: accounts, API keys, matching, legal grey areas. The schema is ready for it. |
 
 **Non-functional requirements:**
 

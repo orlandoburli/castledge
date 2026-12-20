@@ -15,6 +15,7 @@ artwork, and the catalog data model.
 | Scanning configured media roots | Streaming from the internet |
 | Movie / series / season / episode detection | Live TV, IPTV, tuner capture |
 | Metadata matching via TMDB + TVmaze | Subtitle downloading (out of v1) |
+| Subtitle discovery (sidecar + embedded tracks) | Subtitle rendering (see [`SUBTITLES.md`](SUBTITLES.md)) |
 | Artwork fetching and caching | Scraping arbitrary web pages |
 | Collections (user-defined groupings) | Transcoding (see [`TRANSCODE.md`](TRANSCODE.md)) |
 | Watched state, resume positions | Multi-user accounts with separate libraries |
@@ -431,6 +432,24 @@ CREATE TABLE artwork (
   UNIQUE(kind, source, remote_path)
 );
 
+-- A subtitle track available for an item.
+CREATE TABLE subtitle (
+  id            INTEGER PRIMARY KEY,
+  item_type     TEXT NOT NULL,         -- movie | episode
+  item_id       INTEGER NOT NULL,
+  source        TEXT NOT NULL,         -- sidecar | embedded
+  path          TEXT,                  -- sidecar file path; NULL if embedded
+  stream_index  INTEGER,               -- embedded track index
+  format        TEXT NOT NULL,         -- srt | vtt | ass | ssa | sub | ttml | pgs | vobsub
+  language      TEXT,                  -- BCP-47, e.g. "en", "pt-BR"
+  title         TEXT,                  -- e.g. "English (SDH)"
+  is_forced     INTEGER NOT NULL DEFAULT 0,
+  is_default    INTEGER NOT NULL DEFAULT 0,
+  is_external   INTEGER NOT NULL DEFAULT 0,   -- fetched from the internet
+  created_at    INTEGER NOT NULL,
+  UNIQUE(item_type, item_id, path, stream_index)
+);
+
 -- Which items have been matched and when.
 CREATE TABLE match_queue (
   id          INTEGER PRIMARY KEY,
@@ -474,6 +493,10 @@ CREATE TABLE match_queue (
         ▼
   ┌────────────┐
   │ probe      │  ffprobe — cached by (path, size, mtime)
+  └─────┬──────┘
+        ▼
+  ┌────────────┐
+  │ subtitles  │  sidecar discovery + embedded tracks
   └─────┬──────┘
         ▼
   ┌────────────┐

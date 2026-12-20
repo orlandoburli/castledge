@@ -118,8 +118,11 @@ Within rule 5, per-stream:
 | Audio | yes | `Copy` |
 | Audio | unsupported (DTS, TrueHD, Opus-on-Samsung) | `Transcode` to AC-3 or AAC |
 | Audio | > 6 channels and device lacks Atmos | `Transcode` to AC-3 5.1 |
-| Subtitles | device supports embedded text subs | `Copy` (as `mov_text`) |
-| Subtitles | device cannot render subs | `Burn` (if requested) or `Drop` |
+| Subtitles | target is Cast | `Native` (a WebVTT track) |
+| Subtitles | device supports sidecar delivery | `Sidecar` |
+| Subtitles | neither works | `Embed` (remux with the subtitle muxed in) |
+| Subtitles | the subtitle is image-based, or nothing else works | `Burn` |
+| Subtitles | none requested | `None` |
 
 **DTS is unsupported by default on both vendors.** Samsung has had no DTS
 decoder since ~2017/18. LG removed it from **all 2020 models** and restored it
@@ -140,7 +143,7 @@ type DeliveryPlan struct {
     Reason         string         // "Samsung TV cannot decode DTS-HD audio"
     VideoAction    Action         // Copy | Transcode
     AudioAction    Action         // Copy | Transcode
-    SubtitleAction SubtitleAction // None | Burn | Drop | Sidecar
+    SubtitleAction SubtitleAction // None | Native | Sidecar | Embed | Burn
     Target         TargetProfile  // codec, resolution, bitrate, audio codec
     Warnings       []string
 }
@@ -392,29 +395,59 @@ Tone-mapping with `scale_vt` (macOS, much faster):
 
 ## 6. Subtitles
 
-DLNA renderers generally **cannot** display external subtitle files, and many
-cannot render embedded text subtitles either. There is no standard UPnP verb
-for "set subtitle track".
+Subtitle handling is a **first-class feature** with its own design. See
+[`SUBTITLES.md`](SUBTITLES.md) for the full treatment.
 
-| Subtitle type | Handling |
+The short version, from the transcoding layer's point of view:
+
+| Delivery | Cost | When |
+|---|---|---|
+| **Native track** (Cast WebVTT) | Free | The target is a Cast receiver. |
+| **Sidecar** (`text/srt` + `CaptionInfo.sec` + `sec:CaptionInfoEx`) | Free | The device model supports it. |
+| **Remux with the subtitle embedded** | Seconds, lossless | **The DLNA default.** Far more compatible than sidecar. |
+| **Burn-in** | A full video re-encode | The universal last resort. |
+
+**The `SubtitleAction` in a delivery plan is one of:**
+
+| Action | Meaning |
 |---|---|
-| Sidecar `.srt` / `.vtt` | Serve the sidecar alongside the media and set `CaptionInfo.sec` (Samsung). If the TV still ignores it, offer **burn-in**. |
-| Embedded text (SubRip, ASS) in MKV | Some renderers honour the embedded track. Others do not. Offer burn-in as the reliable option. |
-| Embedded image (PGS, VobSub) | Effectively always needs burn-in. |
+| `None` | No subtitles requested. |
+| `Native` | Delivered as a separate track by the protocol (Cast). |
+| `Sidecar` | Served as a separate URL with the vendor's headers (DLNA). |
+| `Embed` | Remuxed into the container. A remux, not a transcode. |
+| `Burn` | Rendered into the video. Requires a video re-encode. |
 
-**Burn-in:**
+**The remux-with-embedded-subtitle path is the important one**, because it is
+both cheap and far more reliable than sidecar delivery:
 
 ```
-ffmpeg -i in.mkv -vf "subtitles=subtitles.srt:force_style='FontSize=24'" \
-  -c:v h264_videotoolbox -b:v 8M -c:a ac3 -b:a 640k -f mp4 -
+ffmpeg -i movie.mkv -i subs.srt \
+  -map 0:v -map 0:a -map 1:0 \
+  -c copy -c:s srt \
+  -metadata:s:s:0 language=eng \
+  output.mkv
 ```
 
-Burn-in requires a **video** re-encode. It is the most expensive operation in
-the system and must be opt-in, clearly communicated, and cached.
+**Burn-in** is the fallback that always works, and it is the most expensive
+operation in the system:
 
-**Google Cast is better here:** the Cast receiver accepts a separate WebVTT
-subtitle URL in the `LOAD` payload, and renders it natively without burn-in.
-Prefer Cast over DLNA when subtitles matter.
+```
+ffmpeg -i in.mkv \
+  -vf "subtitles='sub.srt':force_style='FontSize=24,Outline=2,MarginV=60'" \
+  -c:v h264_nvenc -b:v 8M -c:a ac3 -b:a 640k -movflags +faststart -f mp4 -
+```
+
+Two traps in the burn-in path:
+
+1. **The `subtitles` filter parses its argument as a filter graph.** A Windows
+   path like `D:\Movies\Arrival.srt` breaks on both the colon and the
+   backslashes. Stage the subtitle at a simple ASCII path first — see
+   [`SUBTITLES.md` §5.3](SUBTITLES.md#53-the-windows-path-problem).
+2. **A missing font fails quietly.** libass substitutes a default and only
+   logs a warning. Verify a font exists before starting.
+
+Google Cast is genuinely better here: the receiver accepts a separate WebVTT
+URL and renders it natively, with switchable tracks and no re-encode.
 
 ---
 

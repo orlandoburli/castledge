@@ -22,6 +22,7 @@ streamcast [command] [flags]
 | `streamcast stop` | Stop playback |
 | `streamcast seek <position>` | Seek to a position |
 | `streamcast volume <0-100>` | Set the renderer's volume |
+| `streamcast subtitles <file>` | List the subtitle tracks available for a file |
 | `streamcast mute` | Toggle mute |
 | `streamcast scan` | Run one discovery pass and print the raw results |
 | `streamcast diagnose <device>` | Dump everything known about a device |
@@ -300,6 +301,18 @@ shapes).
 | `POST` | `/api/v1/match/{type}/{id}` | Manual re-match: search and bind |
 | `GET` | `/api/v1/metadata/status` | Provider configuration and queue state |
 
+### 2.1b Subtitle endpoints
+
+| Method | Path | Purpose |
+|---|---|---|
+| `GET` | `/api/v1/items/{type}/{id}/subtitles` | List the available subtitle tracks (sidecar + embedded) |
+| `POST` | `/api/v1/session/subtitle` | Change the subtitle track during playback |
+| `POST` | `/api/v1/session/subtitle/offset` | Set the timing offset |
+| `GET` | `/api/v1/subtitles/{id}` | Fetch a subtitle track as WebVTT (for the web UI preview) |
+| `POST` | `/api/v1/subtitles/convert` | Convert a subtitle file to SRT or VTT |
+
+The full design is in [`SUBTITLES.md`](SUBTITLES.md).
+
 ### 2.2 Start a cast
 
 ```http
@@ -311,7 +324,9 @@ Content-Type: application/json
   "path": "/Users/orlando/Movies/Arrival.mkv",
   "protocol": "dlna",
   "startPosition": 0,
-  "subtitles": "auto",
+  "subtitleId": 91,
+  "subtitleOffset": 0.5,
+  "subtitleMode": "auto",
   "forceTranscode": []
 }
 ```
@@ -339,7 +354,13 @@ HTTP/1.1 200 OK
       "reason": "All tracks are supported by this TV.",
       "video": { "action": "copy", "codec": "hevc", "width": 3840, "height": 2160 },
       "audio": { "action": "copy", "codec": "eac3", "channels": 6 },
-      "subtitles": { "action": "none" }
+      "subtitles": {
+        "action": "embed",
+        "source": "sidecar",
+        "format": "srt",
+        "language": "en",
+        "reason": "This TV does not read external subtitle files reliably, so the subtitle is embedded in the file."
+      }
     },
     "transcode": null
   }
@@ -511,8 +532,15 @@ metadata:
     sizes: [w342, w500, w780]
 
 subtitles:
-  default: auto            # auto | burn | off
+  default: auto            # auto | sidecar | embed | burn | off
   languages: [en, pt, es]
+  offset: 0                # seconds
+  burn:
+    font: ""               # font name, e.g. "Arial"
+    font_file: ""          # a .ttf path, passed via fontsdir=
+    size: 24
+    outline: 2
+    margin_v: 60
 
 ui:
   bind: 127.0.0.1
