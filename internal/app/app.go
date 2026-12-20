@@ -68,6 +68,7 @@ func (a *App) Start(ctx context.Context) error {
 	mux := http.NewServeMux()
 	a.server = media.NewServer(a.media, a.log)
 	a.server.RegisterHandler(mux)
+	a.registerAPI(mux)
 
 	addr := fmt.Sprintf(":%d", a.cfg.Port)
 	actual, err := media.ListenAndServe(ctx, addr, mux, a.log)
@@ -110,28 +111,48 @@ func (a *App) Search(ctx context.Context) {
 	}
 }
 
+// RegisterDevice fetches a device description from a URL and registers it.
+//
+// It is the path used by automatic discovery and, equally, by manual
+// entry: a device added by its description URL is registered exactly as one
+// found by SSDP.
+func (a *App) RegisterDevice(location string) {
+	dev, err := description.Fetch(context.Background(), a.client, location)
+	if err != nil {
+		a.log.Debug("fetch device description", "location", location, "error", err)
+		return
+	}
+	a.registerDevice(dev, location)
+}
+
 // onDevice handles a discovered device.
 func (a *App) onDevice(msg ssdp.Message) {
 	if msg.Location == "" {
 		return
 	}
-	// Only MediaRenderers are interesting.
-	if !strings.Contains(msg.ST, "MediaRenderer") &&
-		!strings.Contains(msg.USN, "MediaRenderer") &&
-		!strings.Contains(msg.ST, "AVTransport") {
-		return
-	}
-
+	// The search target is NOT used to filter.
+	//
+	// A Samsung TV's NOTIFY carries NT: upnp:rootdevice and a USN of
+	// "uuid:<id>::upnp:rootdevice" — neither mentions MediaRenderer, so
+	// filtering on the target would drop every Samsung TV, which is the
+	// primary target. Whether a device can render is decided by its
+	// description, not by what it advertised.
 	dev, err := description.Fetch(context.Background(), a.client, msg.Location)
 	if err != nil {
 		a.log.Debug("fetch device description", "location", msg.Location, "error", err)
 		return
 	}
+	a.registerDevice(dev, msg.Location)
+}
+
+// registerDevice adds a parsed description to the registry.
+func (a *App) registerDevice(dev *description.Device, location string) {
+	// A device without AVTransport cannot be sent media.
 	if !dev.HasService("AVTransport") {
 		return
 	}
 
-	host, port := splitHostPort(msg.Location)
+	host, port := splitHostPort(location)
 	a.reg.Upsert(&registry.Device{
 		ID:           dev.UDN,
 		Name:         dev.FriendlyName,
@@ -192,13 +213,27 @@ func (a *App) Devices() []DeviceInfo {
 func (a *App) DeviceCount() int { return a.reg.Len() }
 
 // MediaBaseURL returns the base URL the TV uses to fetch media.
+//
+// The host must be one the TV can route to, so a loopback or wildcard
+// address is never usable. The port comes from the listener.
 func (a *App) MediaBaseURL() string {
-	return fmt.Sprintf("http://%s%s", a.advertisedHost(), a.httpAddr)
+	_, port, err := net.SplitHostPort(a.httpAddr)
+	if err != nil {
+		port = "8080"
+	}
+	return fmt.Sprintf("http://%s:%s", a.advertisedHost(), port)
 }
 
 // WebURL returns the web UI URL.
+//
+// The UI is bound to loopback by default, so it is reachable from the host
+// but not from the network.
 func (a *App) WebURL() string {
-	return fmt.Sprintf("http://127.0.0.1%s", a.httpAddr)
+	_, port, err := net.SplitHostPort(a.httpAddr)
+	if err != nil {
+		port = "8080"
+	}
+	return fmt.Sprintf("http://127.0.0.1:%s", port)
 }
 
 // advertisedHost returns the address to put in media URLs.
@@ -209,12 +244,9 @@ func (a *App) advertisedHost() string {
 	if a.cfg.Host != "" && a.cfg.Host != "auto" {
 		return a.cfg.Host
 	}
-	host, _, err := net.SplitHostPort(a.httpAddr)
-	if err == nil && host != "" && host != "0.0.0.0" && host != "::" {
-		return host
-	}
-	// Fall back to the address of the interface that owns the default
-	// route, which is the one the TV is most likely to reach.
+	// The address of the interface that owns the default route is the
+	// one the TV is most likely to reach, because that is the interface
+	// the user's own traffic uses.
 	if ip := defaultRouteIP(); ip != "" {
 		return ip
 	}
