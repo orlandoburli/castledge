@@ -36,6 +36,14 @@ const (
 	upnpRootDevice = "upnp:rootdevice"
 )
 
+// errUnsupportedPlatform is returned by the socket-option helpers on
+// platforms where they are not implemented. The emulator degrades to a
+// unicast-only SSDP responder plus a NOTIFY broadcaster, and the condition is
+// reported through Warnings() rather than swallowed — a silent socket-setup
+// failure is the classic "discovery just doesn't work" bug
+// (docs/PROTOCOLS.md §2.1.4).
+var errUnsupportedPlatform = errors.New("testsim: socket options are not implemented on this platform")
+
 // ssdpTarget is one advertised notification type and its matching USN.
 type ssdpTarget struct {
 	NT  string
@@ -108,8 +116,11 @@ func (e *Emulator) startSSDP() error {
 		return fmt.Errorf("ssdp: unexpected socket type %T", pc)
 	}
 
+	e.mu.Lock()
 	e.ssdpConn = conn
 	e.ssdpAddr = conn.LocalAddr().String()
+	e.mu.Unlock()
+
 	e.joinSSDPGroups(conn)
 
 	e.wg.Add(2)
@@ -141,24 +152,17 @@ func applySocketOption(rc syscall.RawConn, fn func(fd uintptr) error) error {
 	return sockErr
 }
 
-// multicastCandidate is an interface that can carry SSDP multicast.
-type multicastCandidate struct {
-	iface net.Interface
-	ip    net.IP
-}
-
-// multicastCandidates lists the interfaces worth joining or sending on.
+// multicastCandidates lists the IPv4 addresses worth joining or sending on.
 //
 // Loopback is always included even when it does not advertise FlagMulticast:
 // macOS's lo0 does not, and a localhost-only test would otherwise never see a
 // multicast M-SEARCH.
-func multicastCandidates() []multicastCandidate {
-	var out []multicastCandidate
+func multicastCandidates() []net.IP {
+	var out []net.IP
 
 	ifaces, err := net.Interfaces()
 	if err != nil {
-		e := net.Interface{Name: "lo0", Flags: net.FlagUp | net.FlagLoopback}
-		return []multicastCandidate{{iface: e, ip: net.IPv4(127, 0, 0, 1)}}
+		return []net.IP{net.IPv4(127, 0, 0, 1)}
 	}
 
 	for _, iface := range ifaces {
@@ -178,21 +182,20 @@ func multicastCandidates() []multicastCandidate {
 				continue
 			}
 			if ip4 := ipNet.IP.To4(); ip4 != nil {
-				out = append(out, multicastCandidate{iface: iface, ip: ip4})
+				out = append(out, ip4)
 			}
 		}
 	}
 
 	hasLoopback := false
-	for _, c := range out {
-		if c.ip.IsLoopback() {
+	for _, ip := range out {
+		if ip.IsLoopback() {
 			hasLoopback = true
 			break
 		}
 	}
 	if !hasLoopback {
-		loopback := net.Interface{Name: "lo0", Flags: net.FlagUp | net.FlagLoopback}
-		out = append(out, multicastCandidate{iface: loopback, ip: net.IPv4(127, 0, 0, 1)})
+		out = append(out, net.IPv4(127, 0, 0, 1))
 	}
 
 	return out
@@ -213,11 +216,10 @@ func (e *Emulator) joinSSDPGroups(conn *net.UDPConn) {
 	}
 
 	joined := 0
-	for _, cand := range multicastCandidates() {
-		iface := cand.iface
-		ip := cand.ip
+	for _, ip := range multicastCandidates() {
+		addr := ip
 		err := applySocketOption(rc, func(fd uintptr) error {
-			return joinMulticastGroup(fd, group, ip)
+			return joinMulticastGroup(fd, group, addr)
 		})
 		if err != nil {
 			e.addWarning(fmt.Sprintf("ssdp: join %s on %s: %v", group, ip, err))
@@ -371,7 +373,10 @@ func (e *Emulator) sendNotify(nts string) error {
 // sendSSDP writes one datagram to target, using multicast when target is a
 // group address.
 func (e *Emulator) sendSSDP(payload string, target *net.UDPAddr) error {
+	e.mu.Lock()
 	conn := e.ssdpConn
+	e.mu.Unlock()
+
 	if conn == nil {
 		return errors.New("testsim: SSDP socket is not open")
 	}
@@ -389,17 +394,23 @@ func (e *Emulator) sendSSDP(payload string, target *net.UDPAddr) error {
 
 	var lastErr error
 	sent := 0
+	rc, rcErr := conn.SyscallConn()
+	if rcErr != nil {
+		return fmt.Errorf("multicast NOTIFY to %s: %w", target, rcErr)
+	}
+
 	for _, cand := range multicastCandidates() {
-		iface := cand.iface
-		if err := conn.SetMulticastInterface(&iface); err != nil {
-			lastErr = err
-			continue
-		}
-		if err := conn.SetMulticastTTL(ssdpTTL); err != nil {
-			lastErr = err
-			continue
-		}
-		if err := conn.SetMulticastLoopback(true); err != nil {
+		ip := cand
+		err := applySocketOption(rc, func(fd uintptr) error {
+			if err := setMulticastInterface(fd, ip); err != nil {
+				return err
+			}
+			if err := setMulticastTTL(fd, ssdpTTL); err != nil {
+				return err
+			}
+			return setMulticastLoopback(fd, true)
+		})
+		if err != nil {
 			lastErr = err
 			continue
 		}

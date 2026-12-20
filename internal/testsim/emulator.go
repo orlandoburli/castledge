@@ -28,6 +28,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
@@ -92,8 +93,16 @@ type Config struct {
 	UDN string
 
 	// SSDPAddress is the SSDP bind address. The default, "0.0.0.0:1900",
-	// receives both multicast and unicast discovery traffic. A test that only
-	// needs the HTTP side can point this at "127.0.0.1:0".
+	// receives both multicast and unicast discovery traffic — a wildcard bind
+	// is required for multicast delivery, and a unicast M-SEARCH sent to
+	// 127.0.0.1:1900 still arrives. Bind "127.0.0.1:1900" to keep the socket
+	// off the LAN, at the cost of missing multicast M-SEARCH.
+	//
+	// Caveat on Linux: with SO_REUSEPORT the kernel hands a *unicast*
+	// datagram for 127.0.0.1:1900 to exactly one of the sockets sharing the
+	// port, so a co-located sender may not see a unicast M-SEARCH reply.
+	// Multicast is delivered to every socket that joined the group, which is
+	// the path the sender is expected to use.
 	SSDPAddress string
 
 	// SSDPTarget is where NOTIFY advertisements are sent. Defaults to the
@@ -194,7 +203,6 @@ type Emulator struct {
 	ssdpSendMu sync.Mutex
 
 	httpSrv  *http.Server
-	httpLn   net.Listener
 	ctx      context.Context
 	cancel   context.CancelFunc
 	wg       sync.WaitGroup
@@ -319,26 +327,36 @@ func (e *Emulator) Start(ctx context.Context) error {
 	e.started = true
 	e.mu.Unlock()
 
-	e.ctx, e.cancel = context.WithCancel(ctx)
+	runCtx, cancel := context.WithCancel(ctx)
+	e.mu.Lock()
+	e.ctx = runCtx
+	e.cancel = cancel
+	e.mu.Unlock()
 
 	ln, err := net.Listen("tcp", e.cfg.Address)
 	if err != nil {
 		e.abortStart()
 		return fmt.Errorf("testsim: listen on %s: %w", e.cfg.Address, err)
 	}
-	e.httpLn = ln
+
+	e.mu.Lock()
 	e.addr = ln.Addr().String()
 	e.advertisedHostPort = advertisedHostPort(ln.Addr())
+	e.mu.Unlock()
 
-	e.httpSrv = &http.Server{
+	srv := &http.Server{
 		Handler:           e.handler(),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 
+	e.mu.Lock()
+	e.httpSrv = srv
+	e.mu.Unlock()
+
 	e.wg.Add(1)
 	go func() {
 		defer e.wg.Done()
-		if err := e.httpSrv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			e.log.Error("testsim: HTTP server stopped", "error", err)
 		}
 	}()
@@ -346,7 +364,7 @@ func (e *Emulator) Start(ctx context.Context) error {
 	if err := e.startSSDP(); err != nil {
 		if !e.cfg.SSDPOptional {
 			e.abortStart()
-			_ = e.httpSrv.Close()
+			_ = srv.Close()
 			return fmt.Errorf("testsim: start SSDP: %w", err)
 		}
 		e.addWarning("ssdp: disabled: " + err.Error())
@@ -384,30 +402,33 @@ func (e *Emulator) Stop() error {
 	e.stopOnce.Do(func() {
 		e.mu.Lock()
 		e.stopped = true
+		conn := e.ssdpConn
+		srv := e.httpSrv
+		cancel := e.cancel
 		e.mu.Unlock()
 
 		// Announce departure before closing the socket: a TV sends ssdp:byebye
 		// when it powers off, and a sender should honour it
 		// (docs/PROTOCOLS.md §2.1).
-		if e.ssdpConn != nil {
+		if conn != nil {
 			if err := e.sendNotify(ntsByeBye); err != nil {
 				e.addWarning("ssdp: byebye NOTIFY failed: " + err.Error())
 			}
 		}
 
-		if e.cancel != nil {
-			e.cancel()
+		if cancel != nil {
+			cancel()
 		}
 		close(e.stopCh)
 
-		if e.ssdpConn != nil {
-			_ = e.ssdpConn.Close()
+		if conn != nil {
+			_ = conn.Close()
 		}
-		if e.httpSrv != nil {
-			shutdownCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-			defer cancel()
-			if err := e.httpSrv.Shutdown(shutdownCtx); err != nil {
-				_ = e.httpSrv.Close()
+		if srv != nil {
+			shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 2*time.Second)
+			defer shutdownCancel()
+			if err := srv.Shutdown(shutdownCtx); err != nil {
+				_ = srv.Close()
 			}
 		}
 
@@ -471,27 +492,14 @@ func (e *Emulator) handleSOAP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	body := http.MaxBytesReader(w, r.Body, maxSOAPBody)
-	defer body.Close()
-
-	buf := make([]byte, 0, 4096)
-	chunk := make([]byte, 4096)
-	for {
-		n, err := body.Read(chunk)
-		buf = append(buf, chunk[:n]...)
-		if err != nil {
-			if errors.Is(err, context.Canceled) {
-				return
-			}
-			break
-		}
-		if len(buf) > maxSOAPBody {
-			writeSOAPFault(w, errCodeInvalidArgs, "Invalid Args")
-			return
-		}
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxSOAPBody))
+	if err != nil {
+		// A body over the cap, or a truncated read, is the sender's problem.
+		writeSOAPFault(w, errCodeInvalidArgs, "Invalid Args")
+		return
 	}
 
-	req, err := parseSOAPRequest(r.Header.Get("SOAPAction"), buf)
+	req, err := parseSOAPRequest(r.Header.Get("SOAPAction"), body)
 	if err != nil {
 		writeSOAPFault(w, errCodeInvalidAction, "Invalid Action")
 		return

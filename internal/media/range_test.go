@@ -89,15 +89,15 @@ func TestParseRangeEmptyFile(t *testing.T) {
 // TestContentTypeFor checks the MIME types renderers expect.
 func TestContentTypeFor(t *testing.T) {
 	tests := map[string]string{
-		"movie.mkv":       "video/x-matroska",
-		"movie.mp4":       "video/mp4",
-		"movie.MKV":       "video/x-matroska",
-		"movie.ts":        "video/vnd.dlna.mpeg-tts",
-		"movie.m2ts":      "video/vnd.dlna.mpeg-tts",
-		"subtitles.srt":   "text/srt",
-		"subtitles.vtt":   "text/vtt; charset=utf-8",
-		"poster.jpg":      "image/jpeg",
-		"unknown.xyz":     "application/octet-stream",
+		"movie.mkv":         "video/x-matroska",
+		"movie.mp4":         "video/mp4",
+		"movie.MKV":         "video/x-matroska",
+		"movie.ts":          "video/vnd.dlna.mpeg-tts",
+		"movie.m2ts":        "video/vnd.dlna.mpeg-tts",
+		"subtitles.srt":     "text/srt",
+		"subtitles.vtt":     "text/vtt; charset=utf-8",
+		"poster.jpg":        "image/jpeg",
+		"unknown.xyz":       "application/octet-stream",
 		"/a/path/movie.mp4": "video/mp4",
 	}
 	for path, want := range tests {

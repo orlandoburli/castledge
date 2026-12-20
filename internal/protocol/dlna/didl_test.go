@@ -11,10 +11,10 @@ import (
 // the media entirely.
 func TestBuildDIDL(t *testing.T) {
 	opts := DIDLOptions{
-		Title:         "Arrival & Co: <Special>",
-		URI:           "http://192.168.1.10:8080/m/tok/res",
-		ContentType:   "video/mp4",
-		SizeBytes:     1073741824,
+		Title:           "Arrival & Co: <Special>",
+		URI:             "http://192.168.1.10:8080/m/tok/res",
+		ContentType:     "video/mp4",
+		SizeBytes:       1073741824,
 		DurationSeconds: 7200.5,
 	}
 

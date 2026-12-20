@@ -291,16 +291,13 @@ func (c *Client) GetTransportInfo(ctx context.Context) (TransportState, error) {
 	if err != nil {
 		return "", err
 	}
-	var resp struct {
-		XMLName xml.Name `xml:"Body"`
-		Resp    struct {
-			CurrentTransportState string `xml:"CurrentTransportState"`
-		} `xml:"GetTransportInfoResponse"`
-	}
-	if err := xml.Unmarshal(body, &resp); err != nil {
+	var resp soapResponse[struct {
+		CurrentTransportState string `xml:"CurrentTransportState"`
+	}]
+	if err := decodeSOAPResponse(body, "GetTransportInfoResponse", &resp); err != nil {
 		return "", fmt.Errorf("dlna: parse GetTransportInfo: %w", err)
 	}
-	return TransportState(strings.TrimSpace(resp.Resp.CurrentTransportState)), nil
+	return TransportState(strings.TrimSpace(resp.Body.Payload.CurrentTransportState)), nil
 }
 
 // PositionInfo is the renderer's playback position.
@@ -319,20 +316,17 @@ func (c *Client) GetPositionInfo(ctx context.Context) (PositionInfo, error) {
 	if err != nil {
 		return PositionInfo{}, err
 	}
-	var resp struct {
-		XMLName xml.Name `xml:"Body"`
-		Resp    struct {
-			RelTime       string `xml:"RelTime"`
-			TrackDuration string `xml:"TrackDuration"`
-			AbsTime       string `xml:"AbsTime"`
-		} `xml:"GetPositionInfoResponse"`
-	}
-	if err := xml.Unmarshal(body, &resp); err != nil {
+	var resp soapResponse[struct {
+		RelTime       string `xml:"RelTime"`
+		TrackDuration string `xml:"TrackDuration"`
+		AbsTime       string `xml:"AbsTime"`
+	}]
+	if err := decodeSOAPResponse(body, "GetPositionInfoResponse", &resp); err != nil {
 		return PositionInfo{}, fmt.Errorf("dlna: parse GetPositionInfo: %w", err)
 	}
 	return PositionInfo{
-		RelTime:       strings.TrimSpace(resp.Resp.RelTime),
-		TrackDuration: strings.TrimSpace(resp.Resp.TrackDuration),
+		RelTime:       strings.TrimSpace(resp.Body.Payload.RelTime),
+		TrackDuration: strings.TrimSpace(resp.Body.Payload.TrackDuration),
 	}, nil
 }
 
@@ -352,17 +346,14 @@ func (c *Client) GetProtocolInfo(ctx context.Context) (ProtocolInfo, error) {
 	if err != nil {
 		return ProtocolInfo{}, err
 	}
-	var resp struct {
-		XMLName xml.Name `xml:"Body"`
-		Resp    struct {
-			Source string `xml:"Source"`
-			Sink   string `xml:"Sink"`
-		} `xml:"GetProtocolInfoResponse"`
-	}
-	if err := xml.Unmarshal(body, &resp); err != nil {
+	var resp soapResponse[struct {
+		Source string `xml:"Source"`
+		Sink   string `xml:"Sink"`
+	}]
+	if err := decodeSOAPResponse(body, "GetProtocolInfoResponse", &resp); err != nil {
 		return ProtocolInfo{}, fmt.Errorf("dlna: parse GetProtocolInfo: %w", err)
 	}
-	return ProtocolInfo{Source: resp.Resp.Source, Sink: resp.Resp.Sink}, nil
+	return ProtocolInfo{Source: resp.Body.Payload.Source, Sink: resp.Body.Payload.Sink}, nil
 }
 
 // GetVolume returns the renderer's volume, 0 to 100.
@@ -372,16 +363,13 @@ func (c *Client) GetVolume(ctx context.Context) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	var resp struct {
-		XMLName xml.Name `xml:"Body"`
-		Resp    struct {
-			CurrentVolume int `xml:"CurrentVolume"`
-		} `xml:"GetVolumeResponse"`
-	}
-	if err := xml.Unmarshal(body, &resp); err != nil {
+	var resp soapResponse[struct {
+		CurrentVolume int `xml:"CurrentVolume"`
+	}]
+	if err := decodeSOAPResponse(body, "GetVolumeResponse", &resp); err != nil {
 		return 0, fmt.Errorf("dlna: parse GetVolume: %w", err)
 	}
-	return resp.Resp.CurrentVolume, nil
+	return resp.Body.Payload.CurrentVolume, nil
 }
 
 // SetVolume sets the renderer's volume, 0 to 100.
@@ -406,6 +394,63 @@ func (c *Client) SetMute(ctx context.Context, on bool) error {
 	args := fmt.Sprintf("<InstanceID>0</InstanceID><Channel>Master</Channel><DesiredMute>%s</DesiredMute>", value)
 	_, err := c.call(ctx, c.RenderingControlURL, renderingControl, "SetMute", args)
 	return err
+}
+
+// soapResponse is a generic SOAP response envelope.
+//
+// The response is an Envelope containing a Body containing the action
+// response element. It has to be decoded in three steps, because the action
+// element's name varies per action.
+type soapResponse[T any] struct {
+	XMLName xml.Name `xml:"Envelope"`
+	Body    struct {
+		XMLName xml.Name `xml:"Body"`
+		Payload T        `xml:",any"`
+	} `xml:"Body"`
+}
+
+// decodeSOAPResponse decodes a SOAP response and extracts the action payload.
+//
+// The payload element is named after the action, for example
+// "GetTransportInfoResponse". It is matched by local name because the
+// namespace prefix varies between renderers.
+func decodeSOAPResponse[T any](body []byte, responseElement string, out *soapResponse[T]) error {
+	var envelope struct {
+		XMLName xml.Name `xml:"Envelope"`
+		Body    struct {
+			XMLName xml.Name `xml:"Body"`
+			Raw     []byte   `xml:",innerxml"`
+		} `xml:"Body"`
+	}
+	if err := xml.Unmarshal(body, &envelope); err != nil {
+		return err
+	}
+
+	// Decode the action element and its arguments together. The payload
+	// fields are children of the action element, so they are decoded
+	// with the action element as the root.
+	//
+	// The response element is normally named after the action with a
+	// "Response" suffix, but renderers vary: some use the bare action
+	// name. Both are accepted, because rejecting a valid response over a
+	// naming convention would break casting on that renderer.
+	action := struct {
+		XMLName xml.Name
+		Inner   []byte `xml:",innerxml"`
+	}{}
+	if err := xml.Unmarshal(envelope.Body.Raw, &action); err != nil {
+		return err
+	}
+	local := action.XMLName.Local
+	if local != responseElement && local != strings.TrimSuffix(responseElement, "Response") {
+		return fmt.Errorf("expected %s, got %s", responseElement, local)
+	}
+
+	// The action element's children are the arguments. They are wrapped
+	// in a synthetic root so the decoder can find them: unmarshalling
+	// the children alone would leave no element to attach them to.
+	wrapped := []byte("<" + local + ">" + string(action.Inner) + "</" + local + ">")
+	return xml.Unmarshal(wrapped, &out.Body.Payload)
 }
 
 // escapeXML escapes a string for inclusion in an XML document.

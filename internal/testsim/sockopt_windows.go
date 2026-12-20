@@ -36,3 +36,41 @@ func joinMulticastGroup(fd uintptr, group, iface net.IP) error {
 	}
 	return nil
 }
+
+// setMulticastInterface selects the outgoing interface for multicast sends.
+// The net package no longer exposes this on UDPConn, so the socket option is
+// set directly.
+func setMulticastInterface(fd uintptr, ip net.IP) error {
+	ip4 := ip.To4()
+	if ip4 == nil {
+		return fmt.Errorf("multicast interface requires an IPv4 address, got %v", ip)
+	}
+	var addr [4]byte
+	copy(addr[:], ip4)
+	if err := syscall.SetsockoptInet4Addr(syscall.Handle(fd), syscall.IPPROTO_IP, syscall.IP_MULTICAST_IF, addr); err != nil {
+		return fmt.Errorf("set IP_MULTICAST_IF to %s: %w", ip4, err)
+	}
+	return nil
+}
+
+// setMulticastTTL sets the multicast hop limit.
+func setMulticastTTL(fd uintptr, ttl int) error {
+	if err := syscall.SetsockoptInt(syscall.Handle(fd), syscall.IPPROTO_IP, syscall.IP_MULTICAST_TTL, ttl); err != nil {
+		return fmt.Errorf("set IP_MULTICAST_TTL to %d: %w", ttl, err)
+	}
+	return nil
+}
+
+// setMulticastLoopback controls whether multicast the emulator sends is
+// delivered back to local sockets. It must stay enabled: the sender under
+// test runs on the same host.
+func setMulticastLoopback(fd uintptr, enabled bool) error {
+	value := 0
+	if enabled {
+		value = 1
+	}
+	if err := syscall.SetsockoptInt(syscall.Handle(fd), syscall.IPPROTO_IP, syscall.IP_MULTICAST_LOOP, value); err != nil {
+		return fmt.Errorf("set IP_MULTICAST_LOOP to %d: %w", value, err)
+	}
+	return nil
+}
