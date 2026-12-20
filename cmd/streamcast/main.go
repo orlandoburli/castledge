@@ -10,6 +10,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -29,8 +30,10 @@ func main() {
 }
 
 func run(ctx context.Context, args []string) error {
-	if len(args) == 0 {
-		return runServe(ctx)
+	// A leading flag means "run the server", not a subcommand: the
+	// server is the default, and its flags must work without a verb.
+	if len(args) == 0 || strings.HasPrefix(args[0], "-") {
+		return runServe(ctx, args)
 	}
 
 	switch args[0] {
@@ -132,8 +135,30 @@ func logger(level string) *slog.Logger {
 	return slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: lvl}))
 }
 
-func runServe(ctx context.Context) error {
+func runServe(ctx context.Context, args []string) error {
+	fs := parseFlags(args, map[string]bool{})
+
 	cfg, err := loadConfig()
+	if err == nil {
+		// The flags override the configuration file.
+		if v := fs.str("host", ""); v != "" {
+			cfg.Host = v
+		}
+		if v := fs.str("interface", ""); v != "" {
+			cfg.Interface = v
+		}
+		if v := fs.str("port", ""); v != "" {
+			if p, err := strconv.Atoi(v); err == nil {
+				cfg.Port = p
+			}
+		}
+		if v := fs.str("log-level", ""); v != "" {
+			cfg.LogLevel = v
+		}
+	}
+	if err != nil {
+		return err
+	}
 	if err != nil {
 		return err
 	}
