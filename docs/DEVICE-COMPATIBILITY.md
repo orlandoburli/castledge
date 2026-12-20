@@ -19,7 +19,7 @@ open-source DLNA senders.
 | AV1 | Yes, 2020+ 4K sets | Yes, 2023+ (webOS 6.0+) |
 | AAC / MP3 | Yes | Yes |
 | AC3 / E-AC3 | Yes | Yes |
-| **DTS** | **No** (dropped 2023+) | Yes (model-dependent) |
+| **DTS** | **No** — none since ~2017/18 | **No on 2020 models**; some 2016–19 and some 2023+ |
 | **TrueHD** | No | No |
 | **Opus** | No (in MKV) | Yes (in MKV) |
 | MKV container | Yes | Yes |
@@ -27,9 +27,21 @@ open-source DLNA senders.
 | Google Cast | 2026+ native; 2024+ some via update | 2024+ native; 2022–23 via update |
 | AirPlay 2 | Yes (2018+) | Yes (2018+) |
 
-**The single biggest real-world failure:** DTS or TrueHD audio in an MKV on a
-Samsung TV. The video is fine; the audio track is undecodable. The TV either
-plays silently or refuses the file. Fix: transcode the audio track only.
+**The single biggest real-world failure:** DTS or TrueHD audio in an MKV.
+The video is fine; the audio track is undecodable. The TV either plays
+silently or refuses the file. Fix: transcode the audio track only.
+
+**Both vendors dropped DTS.** It is a common misconception that only Samsung
+lost it. LG removed the DTS decoder from **all 2020 models** (LG USA states
+plainly: *"For LG TVs released in 2020, the DTS codec is not supported"*), and
+restored it on some 2023+ models. Emby's maintainers confirmed: *"we need to
+disable DirectPlay of DTS for 2020 models in the next release as it's no
+longer supported by LG."* LG's own developer documentation lists DTS with the
+footnote *"some models may not support"*.
+
+**Therefore StreamCast must treat DTS as unsupported by default on both
+brands** and transcode DTS → AC-3 unless it has positive per-device
+evidence. See §3.3.
 
 ---
 
@@ -100,10 +112,11 @@ device explicitly advertises more.
 
 This is the most common reason a "perfect" MKV will not play on a Samsung TV.
 
-- Samsung removed DTS decoding from 2018-onward consumer sets and formally
-  dropped it from the 2023+ specification.
-- Jellyfin's Tizen device profile likewise disables DTS direct play on 2018+
-  sets.
+- Samsung's own support guidance: *"DTS is only available on models released
+  before 2018."* Its 2026 video specification states plainly: *"The DTS Audio
+  codec is not supported on 2026 TVs."* The same note appears on the 2025 and
+  2024 pages.
+- Jellyfin's Tizen device profile disables DTS direct play on 2018+ sets.
 - The TV's behaviour is not always a clean refusal: some models play the video
   and output silence, others show "unsupported format".
 
@@ -120,10 +133,12 @@ wait.
 
 | Quirk | Detail | Handling |
 |---|---|---|
-| **HEAD probe before SetAVTransportURI** | Samsung verifies the stream URL with a `HEAD` request before accepting the media. A missing HEAD handler → UPnP **716 Resource not found**. | Implement `HEAD` with identical headers to `GET`. |
-| **UPnP 705 on SetAVTransportURI** | Samsung returns "transport locked" while it probes the URL. | Retry with backoff: 5 attempts × 300 ms. |
+| **HEAD probe before SetAVTransportURI** | Samsung verifies the stream URL with a `HEAD` request before accepting the media. A missing HEAD handler → UPnP **716 Resource not found**. | Implement `HEAD` with identical headers to `GET`. **`Content-Length` must be the real file size, never 0** — a zero length was the root cause of a Jellyfin bug where Samsung TVs "loaded but could not play" (jellyfin#4697). |
+| **UPnP 705 on SetAVTransportURI** | Two distinct causes. (a) The transport is genuinely locked — often because the user stopped playback with the **TV's remote**, leaving the renderer internally `PLAYING` with a closed player. The lock can be **permanent**. (b) Samsung is probing the URL and has not finished. | **Always send `Stop` before `SetAVTransportURI`** (tolerating a benign fault). This is spec-correct: `SetAVTransportURI` is only legal in `STOPPED` / `NO_MEDIA_PRESENT`. On 705: send `Stop`, retry once, then surface "the TV's DLNA player is stuck — exit the TV's media player or restart the TV". Separately, retry with backoff (5 × 300 ms) for the probing case. See [`PROTOCOLS.md` §2.7.1](PROTOCOLS.md#271-always-send-stop-before-setavtransporturi). |
 | **Transport probing** | After `SetAVTransportURI`, Samsung issues a `HEAD` then a short `GET` to validate. | Serve both promptly; the short GET may be a probe rather than real playback — do not treat a GET as "playback started". |
-| **Allow-connection prompt** | Some models ask for approval on screen. The renderer accepts the SOAP call then waits. | Poll `GetTransportInfo` for up to 60 s; show a prompt to the user. |
+| **Allow-connection prompt** | Some models ask for approval on screen during a push. The renderer accepts the SOAP call then waits in `NO_MEDIA_PRESENT`; there is **no UPnP-level pairing**. | Poll `GetTransportInfo` with a **40–60 s** budget, then send `Play` **once** (never spam it). Watch the media server for the TV's first request — an unambiguous signal. See [`PROTOCOLS.md` §2.10](PROTOCOLS.md#210-the-allow-connection-prompt). |
+| **Does not answer SSDP M-SEARCH** | Samsung TVs typically ignore M-SEARCH entirely and only broadcast NOTIFY. | Listen passively for `ssdp:alive` NOTIFY as the primary discovery path. See [`PROTOCOLS.md` §2.1.1](PROTOCOLS.md#211-samsung-tvs-do-not-answer-m-search--listen-for-notify). |
+| **DMR port** | Modern Samsung serves its DMR description on **9197** (older sets used 9080). | Take the port from the SSDP `LOCATION`; never hardcode it. |
 | **User-Agent sensitivity** | Some Samsung renderers branch on `User-Agent` (e.g. `SEC_HHP_[TV] UE88KS9810/1.0 UPnP/1.0`). | Send a neutral, honest User-Agent. Do not spoof. |
 | **Content-Length mis-parse** | Some firmware mis-parses very large 64-bit `Content-Length` values. | Prefer chunked encoding when the size is uncertain; never send a bogus length. |
 | **`CaptionInfo.sec`** | Samsung-specific header for sidecar subtitles. | Set it when a subtitle is attached. |
@@ -217,38 +232,65 @@ WAV (PCM, up to 96 kHz), OGG (Vorbis), WMA, FLAC.
 
 **Subtitles:** WebVTT (`.vtt`) is listed as supported.
 
-### 3.3 The DTS nuance on LG
+### 3.3 The DTS situation on LG — per-model-year, not per-brand
 
-LG's *documentation* lists DTS/DTS-HD/DTS:X as supported for MP4 and MKV,
-with the footnote "some models may not support". In practice:
+This is the most commonly mis-modelled capability in DLNA senders. The
+tempting simplification — *"LG supports DTS, Samsung doesn't"* — is **false**.
 
-- 2016–2019 LG sets: DTS generally works.
-- 2020–2022 sets: DTS is generally **not** supported, despite being listed.
-- 2023–2024: DTS works on most models.
-- 2025+: DTS support is inconsistent; some profiles transcode it.
+**The facts:**
 
-This is exactly the kind of ambiguity that makes the *advertised* capability
-more trustworthy than the documentation. StreamCast should:
+| Source | Finding |
+|---|---|
+| LG's own developer docs (webOS TV 23/25/26) | List DTS / DTS-HD / DTS:X for `.mp4`, `.mkv`, `.ts` — every entry footnoted *"Some models may not support … DTS, DTS-HD, DTS:X."* |
+| [LG USA — Supported Video Codecs](https://www.lg.com/us/support/help-library/lg-tv-supported-video-codecs-for-connected-usb-devices--20153095976198) | *"For LG TVs released in 2020, the DTS codec is not supported."* The 2020 (webOS 5.0) OLED table lists **no DTS anywhere**. The 2019 (webOS 4.5) table lists DTS **only under `.avi`**. |
+| LG USA, same page, 2019 models | *"DTS is only supported when playing video files via USB and HDMI."* |
+| LG Australia | *"DTS Audio is not supported on current LG Televisions."* |
+| [Emby — No audio on LG OLED CX for DTS](https://emby.media/community/topic/87802-no-audio-on-lg-oled-cx-for-dts) | All 2020 LG OLEDs (BX, CX, GX, WX) **removed the DTS decoder entirely** and refuse DTS/DTS-HD passthrough over ARC/eARC. Emby maintainer: *"we need to disable DirectPlay of DTS for 2020 models… as it's no longer supported by LG."* Another commenter, quoting AVSForum: *"It's not a bug, they are not supporting it, just like Samsung."* |
+| [Emby — webOS 23 and DTS](https://emby.media/community/topic/127933-webos23-and-dts) | LG **re-added** DTS on some 2023 models including all OLEDs. Emby: *"the goal posts have moved and checking the webOS version is no longer enough."* |
+| Plex forums | *"LG removed support several years ago, but recently added it back starting with the 2023 models."* |
 
-1. Prefer the renderer's advertised `Sink` protocolInfo when it lists specific
-   audio codecs.
-2. Otherwise use a conservative per-year table.
-3. Always let the user override with an explicit "force transcode audio"
-   toggle.
+**Practical symptom on a 2020 LG CX:** the TV shows *"Audio is not supported"*
+and plays the video silently, or the file is refused outright.
 
-**Never assume DTS works just because LG documents it.**
+**The correct model for StreamCast:**
+
+| Vendor | DTS policy |
+|---|---|
+| Samsung | Unsupported on all models from ~2017/18. Samsung's own 2026 spec: *"The DTS Audio codec is not supported on 2026 TVs."* Samsung support: *"DTS is only available on models released before 2018."* |
+| LG | **Per-model-year.** Absent on all 2020 models. Present on many 2016–19. Restored on some 2023+. Never guaranteed. |
+
+**Decision: treat DTS as unsupported by default on both vendors.** Transcode
+DTS → AC-3 unless the device gives positive evidence it can decode it. This
+matches `castig`, which transcodes DTS/AC3/TrueHD on the fly.
+
+**Uncertainty to record honestly:** whether the *DLNA DMR path* on an LG model
+that lists DTS for USB/HDMI actually decodes DTS over the network is **not
+documented by LG**. The 2019 note "DTS is only supported when playing video
+files via USB and HDMI" suggests the network path may differ from USB. Treat
+as untested; prefer per-device evidence (a user's `diagnose` output) over the
+table.
+
+**Note:** DTS cannot be *remuxed* to AC-3 — it must be *transcoded* (lossy to
+lossy). The pipeline must reflect that: this is an audio transcode with the
+video stream copied, not a container change.
 
 ### 3.4 LG quirks
 
 | Quirk | Detail | Handling |
 |---|---|---|
-| **LG is generally the easier target** | Fewer 705/716 quirks than Samsung. | Still implement the full fallback chain. |
+| **LG is generally the easier target** | Fewer 705/716 quirks than Samsung. | Still implement the full fallback chain and the defensive `Stop`. |
+| **The DMR port varies per model and firmware** | Observed LG webOS DMR ports include **1164** (2016 UH7507), **1088**, **37904** (older NetCast-era), and others. One LG set even exposed **two root devices on one IP** — a MediaRenderer on 1164 and a `webos-second-screen` Basic device on 1532 (Home Assistant issue #4128). | **Never hardcode a port.** Always take it from the SSDP `LOCATION` header. |
+| **Control URLs are UUID-scoped** | LG's control paths embed the device UUID: `/AVTransport/<uuid>/control.xml`, `/ConnectionManager/<uuid>/control.xml`. Samsung uses flat paths like `/AVTransport/Control`. | **Never hardcode a control path.** Always parse it from the device description XML. |
+| **LG does not publish a Sink protocolInfo list** | LG gives no reliable published sink list. | Call `ConnectionManager::GetProtocolInfo` at runtime and treat the answer as **advisory only** — renderers routinely mislist formats, declaring profiles they cannot decode and omitting ones they can. Plan for "probe, try, fall back", never "trust the list". |
 | **webOS `deviceinfo`** | Precise capability reporting, but only via the webOS remote API, not DLNA. | Optional. Overkill for v1. |
 | **"SmartShare" naming** | The DLNA feature is called SmartShare on LG, DLNA/Content Sharing on some models. | Documentation only. |
 | **AirPlay 2 since webOS 4.0 (2018)** | Widely available; used for screen mirroring mostly. | Video-over-AirPlay is an optional adapter. |
 | **Renderers may need the metadata fallback** | Some LG firmwares reject a specific `protocolInfo` but accept a generic one. | Implement the fallback chain. |
 | **Seek semantics** | LG supports `REL_TIME` seek; byte seek varies by model. | Query `GetCurrentTransportActions` and fall back. |
 | **Multiple network interfaces** | LG TVs often have both Wi-Fi and Ethernet; the renderer may advertise a different address than expected. | Use the address in the `LOCATION` header, not a guessed one. |
+| **No DLNA push prompt** | LG's on-screen prompt is only for SSAP remote pairing, not for DLNA playback. | Do not wait for an LG approval prompt during a DLNA cast. |
+| **DLNA headers may be case-sensitive** | Some LG/Sony firmware rejects differently-cased `transferMode.dlna.org` / `contentFeatures.dlna.org`. | Emit the canonical lower-case form exactly as documented. |
+| **LG SmartShare for PC** | Windows-only, webOS ≤ 2.0, abandoned, and a *server* (TV pulls), not a controller. | Ignore entirely. |
 
 ---
 
@@ -295,13 +337,15 @@ samsung:
       eac3: true
       mp3:  true
       opus: true
-      dts:  false          # dropped from 2023
+      dts:  false          # no DTS since ~2017/18
       truehd: false
     containers: [avi, mkv, asf, mp4, mov, 3gp, flv, vro, vob, ps, ts, m2ts, mts]
     quirks:
       - id: requires-head-probe
       - id: transport-locked-705
       - id: allow-connection-prompt
+      - id: ignores-ssdp-msearch    # discovery relies on NOTIFY
+      - id: dmr-port-9197
 ```
 
 ```yaml
@@ -323,13 +367,25 @@ lg:
       eac3: true
       mp3:  true
       opus: true
+      # DTS is per-model-year on LG: absent on all 2020 models, present on
+      # many 2016-19, restored on some 2023+. Never guaranteed.
       dts:  { from: 2016, to: 2019 }
-      dts:  { from: 2023 }          # newer models — verify per-model
+      dts:  { from: 2023 }          # newer models - verify per-model
       truehd: false
     containers: [asf, wmv, avi, m4v, mp4, mov, 3gp, mkv, ts, mpg, mpeg, vob]
     quirks:
       - id: metadata-fallback
+      - id: dmr-port-varies
+      - id: uuid-scoped-control-urls
+      - id: no-dlna-push-prompt
 ```
+
+> **Both profiles mark `dts` conservatively.** The LG entry above is
+> intentionally split by year range; a device whose model falls in a gap
+> (2020–2022) gets **no DTS**. Users can override this per device in their
+> config file once they have confirmed their TV decodes it.
+
+```yaml
 
 These are **starting points**, and the file format should allow users to add
 and override entries — the table will never be complete, and pretending

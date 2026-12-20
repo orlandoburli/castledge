@@ -69,14 +69,105 @@ USN: uuid:xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx::urn:schemas-upnp-org:device:Medi
 - Responses come from the device's **unicast** address, not the multicast
   group. A firewall that drops unicast replies to a multicast source will
   silently break discovery.
-- Deduplicate by `USN`, not by IP.
+- Deduplicate by `USN`, not by IP. With `ssdp:all`, one physical device
+  yields many entries — group by the UUID prefix before `::`.
 - Also listen for unsolicited `NOTIFY` messages (`NTS: ssdp:alive` /
   `ssdp:byebye`), which devices emit on join/leave. This is a better discovery
   signal than polling, but not all TVs emit it.
-- **Some Samsung TVs do not respond to M-SEARCH** in certain network
-  configurations (AP isolation, guest networks, some mesh setups). Mitigations:
-  unicast M-SEARCH to the TV's known IP; manual device entry by IP; wake the TV
-  via the Samsung WOL/remote API and retry.
+
+#### 2.1.1 Samsung TVs do not answer M-SEARCH — listen for NOTIFY
+
+This is not an edge case. It is the normal behaviour of Samsung TVs.
+
+> "A quick Wireshark trace showed however that **Samsung does not respond to
+> the Discovery request**. Fortunately, they broadcast the Notify message when
+> you power on the TV ('alive' Notify), and send a 'byebye' Notify when you
+> power off. The Notify message is also broadcast at regular intervals (every
+> few minutes)."
+> — [`pkapteijn/samsungtv-rc`](https://github.com/pkapteijn/samsungtv-rc)
+
+OpenHAB's Samsung binding carries the same warning, and notes that routers
+and switches "will eventually start filtering out multicast traffic, leading
+to unreliable behaviour".
+
+**Consequence for StreamCast:** passive NOTIFY listening is **not** an
+optimisation — it is the primary discovery mechanism for Samsung. M-SEARCH
+must still be sent (it works for LG and other brands), but a discovery cycle
+that only probes will find no Samsung TVs.
+
+**Required implementation:**
+
+1. Bind UDP 1900 and join `239.255.255.250:1900` **per local interface**.
+   Use `setMulticastInterface()` on each; do not bind `0.0.0.0` and hope.
+2. Continuously collect `ssdp:alive` NOTIFY advertisements and cache
+   `LOCATION` by USN. Honour `ssdp:byebye` to mark a device gone.
+3. Send M-SEARCH with several ST values (below) as a supplement.
+4. **Never swallow the socket setup error.** Assert at startup that the
+   socket is bound and the group joined. A silent discovery failure is the
+   single most likely "it just doesn't work" bug — see the rclone regression
+   in §2.1.4.
+
+#### 2.1.2 Search targets
+
+```text
+ssdp:all
+upnp:rootdevice
+urn:schemas-upnp-org:device:MediaRenderer:1
+urn:schemas-upnp-org:service:AVTransport:1
+```
+
+Plus vendor-specific targets, which are where the value is:
+
+| ST | Device |
+|---|---|
+| `urn:lge-com:service:webos-second-screen:1` | LG webOS |
+| `urn:samsung.com:service:MultiScreenService:1` | Samsung Smart View |
+| `urn:samsung.com:device:RemoteControlReceiver:1` | Samsung remote |
+| `urn:roku-com:service:ecp:1` | Roku |
+| `urn:dial-multiscreen-org:service:dial:1` | DIAL / Chromecast |
+
+Send the probe **more than once** (e.g. at 0 ms, 500 ms, 1500 ms) — this
+materially improves the hit rate on lossy or mesh Wi-Fi. A
+`255.255.255.255` broadcast fallback helps on routers that drop multicast.
+
+#### 2.1.3 Fallbacks when multicast fails
+
+In order of preference:
+
+1. **Passive NOTIFY listening** (above). Free — you are already on the bus.
+2. **Manual / locator entry by URL.** Accept `http://192.168.1.20:9197/dmr` or
+   any description URL. Every mature project does this: `dapple` accepts a
+   renderer's description URL as a "locator"; `castig` accepts an IP,
+   `ip:port`, a description URL, or part of a name; `go2tv` has
+   `-relaxed-discovery` and honours `-t <url>`.
+3. **Probe the AVTransport endpoint directly.** Send a SOAP
+   `GetTransportInfo` to a guessed control URL. `Renderctl` does exactly this
+   and reports that it "works even when SSDP fails".
+4. **Port scan a known subnet** for Samsung DMR (9197), Samsung REST (8001),
+   or LG SSAP (3001). Slow — do it only on user request, and rate-limit it.
+5. **Wake the TV first** (Wake-on-LAN), then wait for the NOTIFY broadcast.
+   Note that many models stop answering SSDP in standby while still listening
+   for WoL, so an empty discovery result does not mean unreachable.
+
+#### 2.1.4 Two traps to avoid
+
+**The rclone regression (2026).** rclone `serve dlna` v1.76.0 stopped binding
+UDP 1900 entirely after upgrading `github.com/anacrolix/dms`, and joined no
+multicast group — discovery silently died while the log still said *"Started
+SSDP on eth0"*. Reproduced on **macOS** as well as Linux. The cause was a
+swallowed socket-creation error. Lesson: never swallow the SSDP socket-setup
+error, and assert at startup that you are actually bound to 1900.
+
+**Windows consumes NOTIFY.** The Windows SSDP Discovery service drains
+NOTIFY messages, so a naive listener on Windows sees nothing. (On macOS this
+does not apply, but macOS 15+ does have a local-network permission prompt
+that must be handled.)
+
+#### 2.1.5 A note on same-subnet requirements
+
+Samsung TVs reject connections from other subnets and VLANs entirely. This is
+not fixable by relaying SSDP. For a Mac → TV product on a home network this
+is normally fine, but it is worth documenting in the README.
 
 ### 2.2 Device description
 
@@ -253,6 +344,44 @@ renderer ignored the first `Play`, send `Play` again.
 **Do not treat "no error" as "playing."** Many renderers accept the SOAP call
 and then do nothing.
 
+### 2.7.1 Always send `Stop` before `SetAVTransportURI`
+
+This is the single most important DLNA sender rule, and it is easy to get
+wrong.
+
+The UPnP AVTransport:1 spec (§2.4.2) allows `SetAVTransportURI` only when
+the transport is in `STOPPED` or `NO_MEDIA_PRESENT`. A renderer that is in
+any other state answers with **error 705 "Transport is locked"** — and that
+lock can be **permanent**.
+
+The trigger is mundane: the user stops playback with the **TV's own remote**
+rather than through the sender. The renderer internally reports
+`TransportState=PLAYING` while its player is closed, so the transport stays
+locked, and every subsequent cast fails instantly — regardless of file, codec,
+or network path.
+
+> "PlayToController never sends a `Stop` action to the renderer before calling
+> `SetAVTransportURI`." — root cause of a permanent-failure bug in Jellyfin's
+> DLNA plugin, [jellyfin-plugin-dlna#220](https://github.com/jellyfin/jellyfin-plugin-dlna/issues/220)
+
+That report also *ruled out* the usual suspects: codec and container,
+`DLNA.ORG_PN`, IPv4 vs IPv6 stream URL, and the DLNA device profile. The only
+remaining cause was the missing `Stop`.
+
+**The fix is standard defensive play** — VLC and Windows Media Player both
+do it:
+
+```
+Stop  →  SetAVTransportURI  →  Play
+```
+
+Send `Stop` first, **tolerating a SOAP fault** (`Stop` on an idle transport
+may legitimately fault, and that is benign), then proceed.
+
+**On 705 specifically:** send `Stop` and retry once. If it persists, surface a
+clear message — *"the TV's DLNA player is stuck; exit the TV's media player or
+restart the TV"* — rather than retrying blindly.
+
 ### 2.8 Error codes
 
 | Code | Meaning | Response |
@@ -288,17 +417,69 @@ Support varies. Poll at 2 s as the baseline; upgrade to GENA when it works.
 ### 2.10 The "allow connection?" prompt
 
 Some Samsung and LG renderers show an on-screen prompt asking the user to
-approve the sender. The protocol-level behaviour:
+approve the sender.
 
-- The renderer does **not** error. It accepts the SOAP call and then sits in
-  `TRANSITIONING` or `STOPPED` until the user accepts.
-- The sender must **wait and poll** rather than declare failure.
-- If the user denies, the state stays `STOPPED` and no media is fetched.
+**First, a distinction that matters.** There are two different Samsung
+prompts, and they gate different things:
 
-**Implementation:** after `SetAVTransportURI` + `Play`, poll `GetTransportInfo`
-for up to 60 s. If still not `PLAYING` and no HTTP request has arrived at the
-media server, show: *"The TV is showing an allow-connection prompt — accept it
-to continue."*
+| Prompt | Gates | Ports |
+|---|---|---|
+| "Allow this device to connect?" | The **remote-control** WebSocket, not DLNA | 8001 (HTTP), 8002 (WSS) |
+| "A new device has been detected…" (during a push) | **DLNA playback** | — |
+
+Only the second concerns StreamCast. The remote-control prompt belongs to the
+optional Samsung remote adapter, not the DLNA sender.
+
+**Protocol-level behaviour — there is no pairing step.** UPnP AV has no
+concept of user authorisation. There is no handshake, no token, and no error
+code for this. What actually happens:
+
+1. `SetAVTransportURI` **succeeds** (HTTP 200, no fault) whether or not the
+   prompt is showing. The TV has accepted the URI.
+2. The transport stays in **`NO_MEDIA_PRESENT`** or `STOPPED`, and the TV
+   **does not fetch the URL** — it is waiting for a human.
+3. If `Play` is fired immediately, the TV may **discard it**, because the
+   transport is not yet in an accepting state. This is the most common sender
+   bug in this area.
+
+**How to detect acceptance — there is no push, so poll:**
+
+The recommended sequence:
+
+```
+Stop
+  → SetAVTransportURI
+  → poll GetTransportInfo until state ≠ NO_MEDIA_PRESENT   (budget 40–60 s)
+  → Play  (once)
+  → poll until PLAYING | TRANSITIONING | BUFFERING
+  → retry Play at most 2–3 times, ~3 s apart
+```
+
+**Never spam `Play` every 450 ms.** It is a well-documented anti-pattern: the
+TV discards the command, and the SOAP traffic makes the pairing worse.
+
+**A better signal: watch your own HTTP server.** If the TV has made *any*
+request (HEAD or GET) against the media URL, it has accepted. If no request
+arrives within N seconds while the transport is stuck, the prompt is almost
+certainly on screen. This is strictly better than SOAP polling because it is
+unambiguous — and StreamCast already owns the media server, so it costs
+nothing to watch.
+
+**User-facing behaviour:**
+
+> The TV is showing an allow-connection prompt — accept it to continue.
+
+Budget 40–60 seconds. A human has to walk to the TV; this is not a normal
+command timeout.
+
+**LG:** there is **no prompt for DLNA push** on LG. LG's prompt is only for
+SSAP remote pairing, and its "LG Connect Apps" setting gates SSAP, not the
+DMR. This asymmetry is worth encoding in the per-vendor profile.
+
+**Deny is remembered** on Samsung. A denied device stays denied with no
+on-screen prompt until it is cleared in the TV's Device Connection Manager —
+so a subsequent failure may present as "nothing happens" rather than as a
+rejection.
 
 ---
 

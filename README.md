@@ -27,6 +27,7 @@ spec and [`docs/ROADMAP.md`](docs/ROADMAP.md) for the plan.
 | [`docs/PROTOCOLS.md`](docs/PROTOCOLS.md) | DLNA/UPnP AV, Cast, AirPlay protocol details |
 | [`docs/DEVICE-COMPATIBILITY.md`](docs/DEVICE-COMPATIBILITY.md) | Samsung and LG capabilities, codec matrices, quirks |
 | [`docs/TRANSCODE.md`](docs/TRANSCODE.md) | Codec negotiation, remux vs transcode, VideoToolbox |
+| [`docs/LANDSCAPE.md`](docs/LANDSCAPE.md) | Existing open-source tools and where this one fits |
 | [`docs/API.md`](docs/API.md) | CLI, local HTTP API, config file |
 | [`docs/ROADMAP.md`](docs/ROADMAP.md) | Milestones and task breakdown |
 | [`docs/DECISIONS.md`](docs/DECISIONS.md) | Architecture decision records |

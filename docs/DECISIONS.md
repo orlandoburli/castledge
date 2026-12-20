@@ -342,3 +342,160 @@ self-contained contribution.
 protocols without becoming a lowest-common-denominator. The capability model
 is shared (`Capabilities` is protocol-agnostic) even though each adapter
 populates it differently.
+
+---
+
+## ADR-015: IPv4-only for discovery and media URLs
+
+**Status:** Accepted.
+
+**Context.** UPnP Device Architecture defines an IPv6 annex: SSDP over
+`[FF02::C]:1900`, link-local addresses, and a rule that a device replying to
+an IPv4 multicast request must not put an IPv6 address in its `LOCATION`
+header. In practice, IPv6 in DLNA stacks is a recurring source of bugs.
+
+**Evidence from the field:**
+
+- **Home Assistant / `async_upnp_client`** (2022): adding IPv6 support caused
+  a wave of failures — `bind: invalid argument` on link-local addresses,
+  URLs like `http://[fe80::…%3]:8050/…` failing to parse, and a device added
+  by IPv4 address being **silently rewritten to an IPv6 address** and becoming
+  permanently unavailable. Reported on both an LG and a Samsung TV.
+- **pupnp** did not answer SSDP over IPv6 for years; VLC sent to both
+  `ff02::c` and `ff05::c` and only ever got IPv4 replies.
+- **rclone `serve dlna`** (Nov 2026): an IPv6-related dependency bump made it
+  stop binding UDP 1900 entirely, silently killing discovery on **macOS** and
+  Linux while the log still said *"Started SSDP"*.
+- **`dapple`**: "IPv4 only."
+- **`go2tv`**: "IPv6 description URLs are not used."
+
+**Decision.** StreamCast discovers and serves over **IPv4 only** in v1. The
+media server advertises an IPv4 literal. If a renderer's `LOCATION` yields an
+IPv6 address, it is parsed but the device is marked as needing manual entry
+rather than being silently half-supported.
+
+**Rationale.** Every target TV is reachable over IPv4 on a home LAN, and the
+IPv6 failure modes are subtle — a link-local URL that parses but does not
+connect, or an address silently overwritten — which produce "it just doesn't
+work" reports that are enormously expensive to debug. Explicitly *not*
+supporting IPv6 is a far better user experience than supporting it badly.
+
+**Consequences.**
+
+- The `%<zone-id>` scope suffix is a known minefield and is avoided entirely.
+- If a device is IPv6-only, it is not discoverable. This is documented.
+- If IPv6 support is added later, it must be added **end to end** — parser,
+  HTTP client, socket bind, and the zone index carried through all of them.
+  A partial implementation is worse than none.
+- The media server must bind explicitly to the LAN IPv4 interface and
+  advertise that address, never `0.0.0.0` or a loopback address.
+
+**Revisit if:** a user reports an IPv6-only home network, or macOS local
+network permissions create a problem with IPv4 multicast.
+
+---
+
+## ADR-016: Send `Stop` before every `SetAVTransportURI`
+
+**Status:** Accepted.
+
+**Context.** UPnP AVTransport:1 §2.4.2 allows `SetAVTransportURI` only when
+the transport is in `STOPPED` or `NO_MEDIA_PRESENT`. A renderer in any other
+state answers with error **705 "Transport is locked"**, and that lock can be
+permanent.
+
+**The trigger.** The user stops playback with the **TV's own remote** rather
+than through the sender. The renderer then reports `TransportState=PLAYING`
+internally while its player is closed, so the transport stays locked and
+**every subsequent cast fails instantly** — regardless of file, codec, or
+network path. This was a real, reproducible, permanent-failure bug in
+Jellyfin's DLNA plugin; the root cause was the missing `Stop`, and the
+diagnosis explicitly ruled out codec/container, `DLNA.ORG_PN`, IPv4-vs-IPv6
+stream URL, and the device profile before finding it.
+
+**Decision.** Always send `Stop` before `SetAVTransportURI`, tolerating a
+benign SOAP fault on the `Stop` itself. On a 705, send `Stop` and retry once;
+if it persists, surface a clear message telling the user to exit the TV's
+media player or restart the TV.
+
+**Rationale.** This is standard defensive play — VLC and Windows Media Player
+both do it. It is spec-correct, not a hack, and it is a one-line fix that
+prevents an entire class of "it worked once and now it never works again"
+failures.
+
+**Consequences.** One extra SOAP round trip per cast, which is negligible
+against the seconds of startup. The `Stop` must tolerate failure: `Stop` on
+an idle transport may legitimately fault, and that is fine.
+
+---
+
+## ADR-017: Discover by listening for NOTIFY, not only by probing
+
+**Status:** Accepted.
+
+**Context.** SSDP discovery is usually described as "send M-SEARCH, collect
+responses". That does not work on Samsung TVs.
+
+**The evidence.** A Wireshark trace of a Samsung TV (2022 BU8070) showed
+plainly that **Samsung does not respond to the Discovery request**. Instead
+the TV broadcasts a NOTIFY when it powers on, sends a `byebye` NOTIFY when it
+powers off, and re-broadcasts periodically (every few minutes). OpenHAB's
+Samsung binding documents the same behaviour.
+
+**Decision.** Passive NOTIFY listening on UDP 1900 is the **primary**
+discovery mechanism. M-SEARCH is still sent — it works for LG and other
+brands — but a discovery cycle that only probes will find no Samsung TVs.
+
+**Rationale.** The user asked for Samsung support specifically. A sender that
+only probes would silently discover LG TVs and never find the Samsung one,
+which is a failure that looks like "the app is broken" rather than "this
+protocol needs a different approach".
+
+**Consequences.**
+
+- StreamCast must bind UDP 1900 and join the multicast group **per local
+  interface**, and keep listening for the life of the process.
+- The socket-setup error must **never be swallowed**. The rclone `serve dlna`
+  v1.76.0 regression (discovery silently dead on macOS while logging "Started
+  SSDP") is the cautionary example. StreamCast asserts at startup that it is
+  actually bound and joined.
+- Because NOTIFY is periodic rather than instant, a Samsung TV may take
+  minutes to appear after power-on. The UI must show a "waiting for devices"
+  state rather than an empty list, and manual entry by URL must be available.
+- `ssdp:byebye` marks a device as gone, which keeps the registry honest.
+
+---
+
+## ADR-018: Treat DTS as unsupported on both vendors by default
+
+**Status:** Accepted.
+
+**Context.** The intuitive model is "LG supports DTS, Samsung doesn't". It is
+wrong, and encoding it would produce silent failures on LG.
+
+**The facts.** LG removed the DTS decoder from **all 2020 models** — LG USA
+states *"For LG TVs released in 2020, the DTS codec is not supported"*, and
+the 2020 webOS 5.0 table lists no DTS anywhere. Emby's maintainer confirmed
+it had to disable DTS direct play for 2020 models *"as it's no longer
+supported by LG"*, and a forum commenter put it plainly: *"It's not a bug,
+they are not supporting it, just like Samsung."* LG restored DTS on some 2023+
+models. Samsung has had none since ~2017/18.
+
+**Decision.** DTS/DTS-HD/DTS:X is **unsupported by default on both vendors**.
+It is transcoded to AC-3 unless there is positive per-device evidence that
+the target decodes it. The LG profile encodes the year ranges; a model in a
+gap (2020–2022) gets no DTS.
+
+**Rationale.** A false "supported" produces a file that plays silently or not
+at all — a much worse failure than a slightly larger transcode. The cost of
+transcoding DTS audio is milliseconds; the cost of silence is the user's
+entire evening.
+
+**Consequences.**
+
+- The negotiator's default is conservative, and the UI states clearly when an
+  audio transcode is happening.
+- Users who know their TV handles DTS can override it in the config file.
+- Because DTS cannot be remuxed to AC-3 (lossy to lossy), the pipeline must
+  treat it as an audio *transcode* with the video stream copied — not as a
+  container change.

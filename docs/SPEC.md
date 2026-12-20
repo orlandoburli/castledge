@@ -43,7 +43,8 @@ the TV itself demands.
 ### G3 — Honest about codecs
 Never promise to play something the TV cannot decode. Detect the target's real
 capabilities, decide direct-play vs. transcode, and tell the user which one
-happened and why.
+happened and why. Where a capability is genuinely ambiguous — DTS on LG, for
+example — assume the conservative answer and say so.
 
 ### G4 — Generic, not a media server
 The unit of work is a *file*, not a library. No database, no metadata scraping,
@@ -57,6 +58,19 @@ default. Built on public standards (UPnP AV, Google Cast v2, AirPlay) and
 ### G6 — Runs on the user's own hardware
 Primary target is macOS (VideoToolbox hardware encoding), but the core must be
 portable. Linux and Windows are supported targets, not afterthoughts.
+
+### G7 — Knows the quirks
+The difference between "it usually works" and "it works" is knowing that
+Samsung TVs ignore SSDP probes, that a locked transport needs a defensive
+`Stop`, that a zero-length `HEAD` breaks playback, and that DTS is gone from
+both brands. Those facts are compiled into a maintained compatibility corpus
+rather than rediscovered per user.
+
+### G8 — A defensible position in the ecosystem
+Capable tools already exist — most notably `go2tv` (MIT), `anycast` (MIT), and
+`dapple` (MIT). StreamCast's position is the intersection that is currently
+empty: **permissively licensed, macOS-native, video-file-first, DLNA-first,
+with tested Samsung and LG support.** See [`LANDSCAPE.md`](LANDSCAPE.md).
 
 ## 3. Non-goals
 
@@ -117,7 +131,7 @@ and MKV files, with seek.
 
 ```
 User picks film.mkv with DTS-HD audio on a Samsung TV.
-StreamCast reports: "Samsung TV cannot decode DTS-HD. Transcoding audio to AC-3."
+StreamCast reports: "This TV cannot decode DTS-HD. Transcoding audio to AC-3."
 User confirms. StreamCast transcodes on the fly (VideoToolbox for video if
 needed, native AAC/AC-3 for audio) and casts. Video passes through untouched
 if the TV accepts the video codec.
@@ -125,6 +139,10 @@ if the TV accepts the video codec.
 
 **Acceptance:** the TV plays the file with audio. The user is told before and
 during. No silent failure.
+
+> The same applies to LG. DTS support there is per-model-year — absent on all
+> 2020 models, restored on some 2023+ — so StreamCast assumes it is absent
+> unless the device proves otherwise.
 
 ### J3 — Control playback
 
@@ -169,14 +187,18 @@ Numbering is `FR-<area>-<n>`. "Must" = v1 release blocker.
 | ID | Requirement |
 |---|---|
 | FR-DISC-1 | **Must** discover DLNA Media Renderers via SSDP `M-SEARCH` on `239.255.255.250:1900`. |
-| FR-DISC-2 | **Must** fetch and parse each renderer's device description XML over HTTP and extract friendly name, manufacturer, model, UDN, and service endpoints (AVTransport, RenderingControl, ConnectionManager). |
-| FR-DISC-3 | **Must** discover Google Cast receivers via mDNS `_googlecast._tcp` for devices that support Cast but not (or in addition to) DLNA. |
-| FR-DISC-4 | **Must** deduplicate devices that advertise under both DLNA and Cast, presenting them as one device with one preferred protocol plus alternates. |
-| FR-DISC-5 | **Must** let the user select the network interface to use for discovery and for the media server, and default to the interface that owns the default route. |
-| FR-DISC-6 | **Must** re-run discovery periodically (default 30 s) and expose a manual refresh. |
-| FR-DISC-7 | **Must** allow devices to be added manually by IP/URL for networks where multicast is blocked. |
-| FR-DISC-8 | **Must** key devices by stable identity (UDN for DLNA, Cast device ID for Cast) — never by IP address, which changes and can differ between interfaces. |
-| FR-DISC-9 | Should | detect and display a renderer's state (idle / playing / paused) when the protocol supports it. |
+| FR-DISC-2 | **Must** passively listen for SSDP `NOTIFY` advertisements (`ssdp:alive` / `ssdp:byebye`) for the life of the process. Samsung TVs do not answer `M-SEARCH`; NOTIFY is the primary discovery path for them. |
+| FR-DISC-3 | **Must** bind the SSDP socket and join the multicast group **per local interface**, and **must not swallow a socket-setup failure**. Discovery that silently fails to bind is the most likely cause of "it doesn't work". |
+| FR-DISC-4 | **Must** fetch and parse each renderer's device description XML over HTTP and extract friendly name, manufacturer, model, UDN, and service endpoints (AVTransport, RenderingControl, ConnectionManager). Control URLs and ports must never be hardcoded — LG's are UUID-scoped and its DMR port varies by model. |
+| FR-DISC-5 | **Must** discover Google Cast receivers via mDNS `_googlecast._tcp` for devices that support Cast but not (or in addition to) DLNA. |
+| FR-DISC-6 | **Must** deduplicate devices that advertise under both DLNA and Cast, presenting them as one device with one preferred protocol plus alternates. |
+| FR-DISC-7 | **Must** let the user select the network interface to use for discovery and for the media server, and default to the interface that owns the default route. |
+| FR-DISC-8 | **Must** re-run discovery periodically (default 30 s) and expose a manual refresh. Because Samsung NOTIFY is periodic rather than instant, a Samsung TV may take minutes to appear after power-on; the UI must show a "searching" state rather than an empty list. |
+| FR-DISC-9 | **Must** allow devices to be added manually by description URL or IP, for networks where multicast is blocked. |
+| FR-DISC-10 | **Must** key devices by stable identity (UDN for DLNA, Cast device ID for Cast) — never by IP address, which changes and can differ between interfaces. |
+| FR-DISC-11 | **Must** discover and serve over IPv4 only. See [ADR-015](DECISIONS.md#adr-015-ipv4-only-for-discovery-and-media-urls). |
+| FR-DISC-12 | Should | detect and display a renderer's state (idle / playing / paused) when the protocol supports it. |
+| FR-DISC-13 | Could | probe a guessed AVTransport control URL directly, so discovery works even when SSDP is entirely unavailable. |
 
 ### 6.2 Media server — FR-SRV
 
@@ -184,7 +206,7 @@ Numbering is `FR-<area>-<n>`. "Must" = v1 release blocker.
 |---|---|
 | FR-SRV-1 | **Must** serve local files over HTTP with correct `Content-Length`, `Content-Type`, and `Accept-Ranges: bytes` support. |
 | FR-SRV-2 | **Must** honour HTTP `Range` requests, returning `206 Partial Content` with a correct `Content-Range` header. This is what enables the TV's seek bar. |
-| FR-SRV-3 | **Must** support `HEAD` requests. Some Samsung firmware probes the URL with HEAD before accepting `SetAVTransportURI`; a missing HEAD handler causes UPnP error 716. |
+| FR-SRV-3 | **Must** support `HEAD` requests, returning the same headers as `GET` including the **real** `Content-Length` (never `0`). Samsung firmware probes the URL with HEAD before accepting `SetAVTransportURI`; a missing or zero-length HEAD response causes UPnP error 716 and a "cannot play" failure. |
 | FR-SRV-4 | **Must** stream bytes to the client without buffering the whole file in memory. A 4 GB file must not be loaded into RAM. |
 | FR-SRV-5 | **Must** serve over chunked transfer encoding when the content length is unknown (transcoding sessions). |
 | FR-SRV-6 | **Must** bind the media server to the LAN interface the TV can actually reach, and advertise a URL using that interface's address. |
@@ -207,34 +229,37 @@ Numbering is `FR-<area>-<n>`. "Must" = v1 release blocker.
 | FR-PROTO-5 | **Must** launch the Default Media Receiver (appId `CC1AD845`) and handle the `RECEIVER_STATUS` handshake to obtain a `transportId`. |
 | FR-PROTO-6 | **Must** issue `PING` every 5 s and handle `PONG`. |
 | FR-PROTO-7 | **Must** implement media commands over Cast: `LOAD`, `PLAY`, `PAUSE`, `STOP`, `SEEK`, `GET_STATUS`. |
-| FR-PROTO-8 | **Must** retry `SetAVTransportURI` / `Play` on UPnP error 705 (transport locked), which Samsung firmware returns while it probes the media URL. |
-| FR-PROTO-9 | **Must** implement a compatibility fallback chain for `SetAVTransportURI`: DIDL-Lite with a specific profile → generic `video/mpeg` profile → empty metadata. Some renderers reject one form and accept another. |
-| FR-PROTO-10 | **Must** detect a renderer that ignores the first `Play` and retry once. |
-| FR-PROTO-11 | **Must** surface the "allow connection?" prompt state when the TV displays one, and wait for the user to accept (polling `GetTransportInfo`) rather than failing immediately. |
-| FR-PROTO-12 | **Must** correctly XML-escape DIDL-Lite when embedding it in the SOAP body. |
-| FR-PROTO-13 | Must | define a `ProtocolAdapter` interface so a new protocol can be added without touching the core. |
-| FR-PROTO-14 | Should | support GENA event subscription (`LastChange`) to receive transport state changes instead of polling. |
-| FR-PROTO-15 | Should | support AirPlay video (mDNS `_airplay._tcp` discovery + a minimal video playback handshake). |
-| FR-PROTO-16 | Could | support DIAL (Roku, Google TV) and Roku ECP. |
+| FR-PROTO-8 | **Must** send a defensive `Stop` before every `SetAVTransportURI`, tolerating a benign SOAP fault on the `Stop`. A renderer left in a locked state by the user stopping playback with the TV's own remote answers 705 permanently, and every later cast fails. |
+| FR-PROTO-9 | **Must** on a 705 response send `Stop` and retry once; if it persists, report clearly that the TV's DLNA player is stuck and the user should exit the TV's media player or restart the TV. |
+| FR-PROTO-10 | **Must** implement a compatibility fallback chain for `SetAVTransportURI`: DIDL-Lite with a specific profile → generic `video/mpeg` profile → empty metadata. Some renderers reject one form and accept another. |
+| FR-PROTO-11 | **Must** verify playback actually started after `SetAVTransportURI`, by polling `GetTransportInfo` and by watching the media server for the renderer's first request. "No SOAP error" is not "playing". |
+| FR-PROTO-12 | **Must** detect the renderer's on-screen approval prompt: poll `GetTransportInfo` with a 40–60 s budget, send `Play` **once** (never spam it), and tell the user to accept on the TV. LG does not prompt for DLNA pushes, so this wait applies to Samsung only. |
+| FR-PROTO-13 | **Must** correctly XML-escape DIDL-Lite when embedding it in the SOAP body. |
+| FR-PROTO-14 | Must | define a `ProtocolAdapter` interface so a new protocol can be added without touching the core. |
+| FR-PROTO-15 | Should | support GENA event subscription (`LastChange`) to receive transport state changes instead of polling. |
+| FR-PROTO-16 | Should | support AirPlay video (mDNS `_airplay._tcp` discovery + a minimal video playback handshake). |
+| FR-PROTO-17 | Could | support DIAL (Roku, Google TV) and Roku ECP. |
 
 ### 6.4 Capability negotiation and transcoding — FR-TRANS
 
 | ID | Requirement |
 |---|---|
 | FR-TRANS-1 | **Must** probe the source file with `ffprobe` and record container, video codec, audio codec, resolution, bitrate, and subtitle tracks. |
-| FR-TRANS-2 | **Must** determine the target's effective capabilities from (a) the renderer's advertised `Sink` protocolInfo and (b) a built-in device-profile table for known brands and model years. |
+| FR-TRANS-2 | **Must** determine the target's effective capabilities from (a) the renderer's advertised `Sink` protocolInfo — treated as **advisory only**, since renderers routinely mislist formats — and (b) a built-in device-profile table for known brands and model years. |
 | FR-TRANS-3 | **Must** classify a delivery mode: **Direct**, **Remux**, **Transcode**, or **Unsupported**, and show it to the user before playback starts. |
 | FR-TRANS-4 | **Must** prefer Direct. Only remux when the container is the problem; only transcode when a codec is the problem. Video bitstreams must not be re-encoded when the TV accepts the video codec. |
-| FR-TRANS-5 | **Must** use VideoToolbox hardware encoding on macOS (`h264_videotoolbox`, `hevc_videotoolbox`) when a video re-encode is required, with a software fallback. |
-| FR-TRANS-6 | **Must** never transcode video when only the audio track is unsupported — re-encode audio only and copy the video stream. |
-| FR-TRANS-7 | **Must** serve a transcoded stream with an unknown content length via chunked encoding, and support seeking by restarting the transcode at the target offset. |
-| FR-TRANS-8 | **Must** treat UPnP error 701 (transition not available) during Seek as "seek not supported in this mode", and fall back gracefully rather than erroring out. |
-| FR-TRANS-9 | **Must** terminate ffmpeg cleanly on stop, seek, and app exit. |
-| FR-TRANS-10 | Should | support external sidecar subtitles (`.srt`, `.vtt`) by burning them in, since DLNA renderers generally cannot display external subtitles. |
-| FR-TRANS-11 | Should | support embedded subtitle track selection. |
-| FR-TRANS-12 | Should | detect Dolby Vision Profile 5 (no HDR10 fallback) and offer an HDR→SDR tone-map transcode. |
-| FR-TRANS-13 | Should | cache remuxed output to disk keyed by source hash + target profile, so a repeat cast does not redo work. |
-| FR-TRANS-14 | Could | support a "convert once, cache, then cast as Direct" workflow for files needing transcode. |
+| FR-TRANS-5 | **Must** treat DTS/DTS-HD/DTS:X as **unsupported by default on both Samsung and LG**, and transcode it to AC-3 unless there is positive per-device evidence otherwise. LG's DTS support is per-model-year (absent on all 2020 models, restored on some 2023+), and Samsung has had none since ~2017/18. |
+| FR-TRANS-6 | **Must** use VideoToolbox hardware encoding on macOS (`h264_videotoolbox`, `hevc_videotoolbox`) when a video re-encode is required, with a software fallback. |
+| FR-TRANS-7 | **Must** never transcode video when only the audio track is unsupported — re-encode audio only and copy the video stream. |
+| FR-TRANS-8 | **Must** serve a transcoded stream with an unknown content length via chunked encoding, and support seeking by restarting the transcode at the target offset. |
+| FR-TRANS-9 | **Must** treat UPnP error 701 (transition not available) during Seek as "seek not supported in this mode", and fall back gracefully rather than erroring out. |
+| FR-TRANS-10 | **Must** terminate ffmpeg cleanly on stop, seek, and app exit. |
+| FR-TRANS-11 | **Must** return the real file size in the `Content-Length` header of a `HEAD` response. A zero length is a known cause of Samsung TVs reporting "cannot play" on a file that otherwise works. |
+| FR-TRANS-12 | Should | support external sidecar subtitles (`.srt`, `.vtt`) by burning them in, since DLNA renderers generally cannot display external subtitles. |
+| FR-TRANS-13 | Should | support embedded subtitle track selection. |
+| FR-TRANS-14 | Should | detect Dolby Vision Profile 5 (no HDR10 fallback) and offer an HDR→SDR tone-map transcode. |
+| FR-TRANS-15 | Should | cache remuxed output to disk keyed by source hash + target profile, so a repeat cast does not redo work. |
+| FR-TRANS-16 | Could | support a "convert once, cache, then cast as Direct" workflow for files needing transcode. |
 
 ### 6.5 Playback control and state — FR-CTRL
 

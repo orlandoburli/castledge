@@ -121,6 +121,17 @@ Within rule 5, per-stream:
 | Subtitles | device supports embedded text subs | `Copy` (as `mov_text`) |
 | Subtitles | device cannot render subs | `Burn` (if requested) or `Drop` |
 
+**DTS is unsupported by default on both vendors.** Samsung has had no DTS
+decoder since ~2017/18. LG removed it from **all 2020 models** and restored it
+on some 2023+ models — so LG's support is per-model-year and never
+guaranteed. Unless the device provides positive evidence, plan an audio
+transcode. See
+[`DEVICE-COMPATIBILITY.md` §3.3](DEVICE-COMPATIBILITY.md#33-the-dts-situation-on-lg--per-model-year-not-per-brand)
+and [ADR-018](DECISIONS.md#adr-018-treat-dts-as-unsupported-on-both-vendors-by-default).
+
+Note that DTS **cannot be remuxed** to AC-3 — it is lossy to lossy. This is an
+audio *transcode* with the video stream copied, not a container change.
+
 **Resulting plan:**
 
 ```go

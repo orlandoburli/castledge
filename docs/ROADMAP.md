@@ -29,21 +29,27 @@ and can prove it with tests.
 
 - [ ] Project scaffolding: module layout, build pipeline, CI (macOS/Linux/Windows)
 - [ ] `discovery/ssdp` — M-SEARCH, response parsing, dedup by USN
+- [ ] `discovery/ssdp` — **passive NOTIFY listener** (`ssdp:alive` / `ssdp:byebye`), per-interface multicast join
+- [ ] `discovery/ssdp` — **assert at startup that the socket bound and the group joined**; never swallow the error
+- [ ] `discovery/ssdp` — multiple ST targets, including the Samsung and LG vendor ones; repeated probes
 - [ ] `discovery/mdns` — `_googlecast._tcp` and `_airplay._tcp` browsers
-- [ ] `discovery/description` — device description XML parser
+- [ ] `discovery/description` — device description XML parser (no hardcoded ports or control paths)
 - [ ] `discovery/registry` — stable device identity, merge across protocols
 - [ ] `media/server` — HTTP server, session routes, allowlist
 - [ ] `media/ranges` — RFC 7233 range handling
 - [ ] `media/source` — `FileSource` (streaming, never buffering) + `ProcessSource`
-- [ ] `media/headers` — DLNA headers, `Content-Type` detection
+- [ ] `media/headers` — DLNA headers, `Content-Type` detection, real `Content-Length` on HEAD
 - [ ] CLI skeleton: `devices`, `scan`, `version`
 
 **Exit criteria:**
 
-- `streamcast devices` finds a real TV on the LAN.
+- `streamcast devices` finds a real TV on the LAN — **including a Samsung TV,
+  discovered via NOTIFY rather than M-SEARCH**.
 - `curl -H "Range: bytes=0-1023" http://localhost:PORT/m/<token>/<res>` returns
   `206` with the right `Content-Range`.
+- A `HEAD` request returns the real `Content-Length`, never `0`.
 - A 4 GB file is served without exceeding a bounded RSS.
+- Startup fails loudly if the SSDP socket cannot bind.
 - Unit tests cover the range matrix.
 
 ---
@@ -55,13 +61,14 @@ and can prove it with tests.
 - [ ] `protocol/dlna` — SOAP client, service discovery, action calls
 - [ ] `protocol/dlna` — DIDL-Lite construction and XML escaping
 - [ ] `protocol/dlna` — `protocolInfo` construction from the device profile
+- [ ] `protocol/dlna` — **defensive `Stop` before every `SetAVTransportURI`**, tolerating a benign fault
 - [ ] `protocol/dlna` — the fallback chain (profile → generic → empty)
-- [ ] `protocol/dlna` — error 705 retry with backoff
+- [ ] `protocol/dlna` — error 705: `Stop` + retry once, then a clear "TV player is stuck" message
 - [ ] `protocol/dlna` — error 701 handling on seek
-- [ ] `protocol/dlna` — the "allow connection?" prompt wait
+- [ ] `protocol/dlna` — the "allow connection?" prompt wait (40–60 s, `Play` once, watch for the TV's first request)
 - [ ] `protocol/dlna` — `GetTransportInfo` / `GetPositionInfo` polling
 - [ ] `protocol/dlna` — `RenderingControl` volume and mute
-- [ ] `protocol/dlna` — `ConnectionManager.GetProtocolInfo` parsing
+- [ ] `protocol/dlna` — `ConnectionManager.GetProtocolInfo` parsing, treated as advisory
 - [ ] CLI: `cast`, `status`, `play`, `pause`, `stop`, `seek`, `volume`
 
 **Exit criteria:**
@@ -71,6 +78,8 @@ and can prove it with tests.
 - Pause/resume/stop work.
 - A renderer that rejects the first metadata form still plays via the fallback.
 - The allow-connection prompt is handled without a false failure.
+- **A TV that was stopped with its own remote still accepts a new cast** —
+  the permanent-705 regression is covered by a test.
 
 ---
 
@@ -197,22 +206,23 @@ Every requirement from [`SPEC.md`](SPEC.md) maps to a phase that delivers it.
 
 | Phase | Requirements delivered |
 |---|---|
-| 1 | FR-DISC-1 … FR-DISC-9, FR-SRV-1 … FR-SRV-13, FR-CFG-1 … FR-CFG-5 |
-| 2 | FR-PROTO-1, FR-PROTO-3, FR-PROTO-8 … FR-PROTO-12, FR-CTRL-1 … FR-CTRL-5, FR-UI-1 |
-| 3 | FR-TRANS-1, FR-TRANS-2, FR-TRANS-3, FR-TRANS-4 |
-| 4 | FR-TRANS-5 … FR-TRANS-9, FR-TRANS-12, FR-TRANS-13, FR-TRANS-10, FR-TRANS-11 |
+| 1 | FR-DISC-1 … FR-DISC-13, FR-SRV-1 … FR-SRV-13, FR-CFG-1 … FR-CFG-5 |
+| 2 | FR-PROTO-1, FR-PROTO-3, FR-PROTO-8 … FR-PROTO-14, FR-CTRL-1 … FR-CTRL-5, FR-UI-1 |
+| 3 | FR-TRANS-1, FR-TRANS-2, FR-TRANS-3, FR-TRANS-4, FR-TRANS-5 |
+| 4 | FR-TRANS-6 … FR-TRANS-11, FR-TRANS-14, FR-TRANS-15, FR-TRANS-12, FR-TRANS-13 |
 | 5 | FR-UI-1 … FR-UI-8, FR-CTRL-6, FR-CTRL-7, FR-CFG-1, FR-CFG-6, FR-CFG-7, FR-PRIV-1 … FR-PRIV-4 |
-| 6 | FR-DISC-3, FR-DISC-4, FR-PROTO-4 … FR-PROTO-7, FR-PROTO-13 |
-| 7 | FR-PROTO-15, FR-UI-9, FR-UI-10, FR-UI-11, FR-CFG-8, FR-CTRL-8, FR-TRANS-14, FR-PRIV-5, FR-DISC-7 |
+| 6 | FR-DISC-5, FR-DISC-6, FR-PROTO-4 … FR-PROTO-7, FR-PROTO-14 |
+| 7 | FR-PROTO-16, FR-UI-9, FR-UI-10, FR-UI-11, FR-CFG-8, FR-CTRL-8, FR-TRANS-16, FR-PRIV-5, FR-DISC-9 |
 
 **Requirements not yet assigned to a phase** — deliberately deferred, and
 listed here so nothing is silently dropped:
 
 | Requirement | Why deferred |
 |---|---|
-| FR-DISC-9 (device state display) | Partially delivered in Phase 2 (polling); the UI surface lands in Phase 5. |
-| FR-PROTO-14 (GENA events) | Polling satisfies v1; GENA is an optimisation. |
-| FR-PROTO-16 (DIAL / Roku ECP) | Post-v1 protocol adapters. |
+| FR-DISC-12 (device state display) | Partially delivered in Phase 2 (polling); the UI surface lands in Phase 5. |
+| FR-DISC-13 (direct AVTransport probing) | A fallback for fully broken multicast; the manual URL entry in Phase 1 covers the common case. |
+| FR-PROTO-15 (GENA events) | Polling satisfies v1; GENA is an optimisation. |
+| FR-PROTO-17 (DIAL / Roku ECP) | Post-v1 protocol adapters. |
 | FR-SRV-11, FR-SRV-12 | `If-Range` and `CaptionInfo.sec` are Should-tier; scheduled for Phase 7 alongside the subtitle work. |
 
 **Non-functional requirements:**

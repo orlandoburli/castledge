@@ -95,8 +95,26 @@ A TV's UPnP description XML and its SOAP responses are attacker-controlled.
 | Device description XML | Parsed with a hardened XML parser: no external entity resolution (XXE), no DTD processing, size limit, no network fetches during parse. |
 | SOAP responses | Same XML hardening. |
 | SSDP responses | Header size limits; the `LOCATION` URL is validated as `http://` to a private address before fetching, to prevent SSRF to internal admin endpoints via a malicious device. |
+| SSDP NOTIFY | Same validation as M-SEARCH responses. NOTIFY is unsolicited, so it is a more likely injection vector — the `LOCATION` must be validated before it is fetched, not only after an explicit search. |
 | Cast protobuf | Length-prefixed frames are bounds-checked before allocation. A declared length larger than the limit is a protocol error, not an allocation. |
 | Device names | Rendered as text, never as HTML. The web UI escapes all device-supplied strings. |
+
+### 2.4.1 A note on discovery as an attack surface
+
+Passive NOTIFY listening ([ADR-015](DECISIONS.md#adr-017-discover-by-listening-for-notify-not-only-by-probing))
+means StreamCast accepts unsolicited network input continuously, not just when
+the user asks it to search. Two consequences:
+
+- **Validate before fetching.** A NOTIFY can name any `LOCATION`. Only fetch
+  descriptions from addresses that are private/link-local, and never from
+  loopback, link-local metadata endpoints, or the public internet.
+- **Rate-limit.** Cap how many description fetches a single source address
+  can trigger, and bound the registry size. A flood of forged NOTIFYs must not
+  exhaust memory or the network.
+
+`go2tv` sets the precedent worth copying: it only fetches DLNA descriptions
+from private-network addresses that answered discovery themselves, and gates
+anything looser behind an explicit "relaxed discovery" opt-in.
 
 ### 2.5 Resource exhaustion
 
