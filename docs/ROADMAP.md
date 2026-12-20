@@ -1,0 +1,256 @@
+# StreamCast — Roadmap
+
+Phased plan. Each phase ends with something demonstrable.
+
+---
+
+## Phase 0 — Specification ✅
+
+**Status:** Complete (this document set).
+
+- [x] Product spec, scope, non-goals
+- [x] Architecture and module design
+- [x] Protocol reference (DLNA, Cast, AirPlay, HTTP Range)
+- [x] Device compatibility matrix (Samsung, LG)
+- [x] Transcoding and negotiation design
+- [x] API and configuration schema
+- [x] Threat model
+- [x] ADRs
+
+**Exit criteria:** a reviewer can answer "what does this do, for whom, how, and
+what is explicitly out of scope" without reading the code. ✅
+
+---
+
+## Phase 1 — Skeleton and media server
+
+**Goal:** A binary that serves a file over HTTP with correct range semantics,
+and can prove it with tests.
+
+- [ ] Project scaffolding: module layout, build pipeline, CI (macOS/Linux/Windows)
+- [ ] `discovery/ssdp` — M-SEARCH, response parsing, dedup by USN
+- [ ] `discovery/mdns` — `_googlecast._tcp` and `_airplay._tcp` browsers
+- [ ] `discovery/description` — device description XML parser
+- [ ] `discovery/registry` — stable device identity, merge across protocols
+- [ ] `media/server` — HTTP server, session routes, allowlist
+- [ ] `media/ranges` — RFC 7233 range handling
+- [ ] `media/source` — `FileSource` (streaming, never buffering) + `ProcessSource`
+- [ ] `media/headers` — DLNA headers, `Content-Type` detection
+- [ ] CLI skeleton: `devices`, `scan`, `version`
+
+**Exit criteria:**
+
+- `streamcast devices` finds a real TV on the LAN.
+- `curl -H "Range: bytes=0-1023" http://localhost:PORT/m/<token>/<res>` returns
+  `206` with the right `Content-Range`.
+- A 4 GB file is served without exceeding a bounded RSS.
+- Unit tests cover the range matrix.
+
+---
+
+## Phase 2 — DLNA casting
+
+**Goal:** Cast a file to a Samsung and an LG TV and control playback.
+
+- [ ] `protocol/dlna` — SOAP client, service discovery, action calls
+- [ ] `protocol/dlna` — DIDL-Lite construction and XML escaping
+- [ ] `protocol/dlna` — `protocolInfo` construction from the device profile
+- [ ] `protocol/dlna` — the fallback chain (profile → generic → empty)
+- [ ] `protocol/dlna` — error 705 retry with backoff
+- [ ] `protocol/dlna` — error 701 handling on seek
+- [ ] `protocol/dlna` — the "allow connection?" prompt wait
+- [ ] `protocol/dlna` — `GetTransportInfo` / `GetPositionInfo` polling
+- [ ] `protocol/dlna` — `RenderingControl` volume and mute
+- [ ] `protocol/dlna` — `ConnectionManager.GetProtocolInfo` parsing
+- [ ] CLI: `cast`, `status`, `play`, `pause`, `stop`, `seek`, `volume`
+
+**Exit criteria:**
+
+- An H.264/AAC MP4 plays on a real Samsung TV and a real LG TV.
+- The seek bar works.
+- Pause/resume/stop work.
+- A renderer that rejects the first metadata form still plays via the fallback.
+- The allow-connection prompt is handled without a false failure.
+
+---
+
+## Phase 3 — Capability negotiation
+
+**Goal:** The app never promises something the TV cannot do.
+
+- [ ] `capability/probe` — `ffprobe` wrapper, cached by path+size+mtime
+- [ ] `capability/profiles` — declarative device profile tables (Samsung, LG)
+- [ ] `capability/negotiate` — the delivery-plan decision table
+- [ ] `capability/profiles` — merging advertised `Sink` with the built-in table
+- [ ] `capability/negotiate` — user overrides from config
+- [ ] CLI: `streamcast diagnose <device>` — full capability report
+- [ ] Unit + property tests over the codec matrix
+
+**Exit criteria:**
+
+- A DTS-HD MKV on a Samsung TV yields the plan "transcode audio only".
+- A HEVC 4K MKV on a 1080p-only profile yields "transcode video, downscale".
+- The property test "accepted video codec ⇒ Copy" passes.
+- `diagnose` prints a report a user can paste into an issue.
+
+---
+
+## Phase 4 — Transcoding
+
+**Goal:** Unsupported files actually play.
+
+- [ ] `transcode/pipeline` — ffmpeg process management, argument vectors, cleanup
+- [ ] `transcode/encoders` — platform detection and encoder selection
+- [ ] `transcode/audio` — DTS/TrueHD/Opus → AC3/AAC
+- [ ] `transcode/video` — downscale and re-encode
+- [ ] `transcode/remux` — container changes, faststart, MPEG-TS
+- [ ] `transcode/cache` — on-disk cache with LRU eviction
+- [ ] `transcode/seek` — restart the transcode at a seek target
+- [ ] Subtitle burn-in (SRT/VTT)
+- [ ] Integration tests with generated fixtures
+
+**Exit criteria:**
+
+- A DTS-HD MKV plays with sound on a Samsung TV, with the video stream copied.
+- A 4K HEVC file plays on a 1080p-capable target after downscaling.
+- No ffmpeg process survives a stop or an app exit.
+- A repeat cast of a cached file starts instantly.
+
+---
+
+## Phase 5 — Web UI and service
+
+**Goal:** A usable app, not a CLI.
+
+- [ ] `ui/server` — REST + SSE endpoints
+- [ ] `ui/web` — the frontend (three-pane layout)
+- [ ] `ui/web` — drag-and-drop
+- [ ] `ui/web` — plan confirmation with the reason
+- [ ] `ui/web` — now-playing pane with a scrubber and volume
+- [ ] `ui/web` — responsive layout (phone, tablet, desktop)
+- [ ] `ui/web` — accessibility: keyboard, focus, contrast, reduced motion
+- [ ] `ui/web` — media browser backed by the configured roots
+- [ ] Config file loading and env overrides
+- [ ] `streamcast` with no arguments starts the service
+
+**Exit criteria:**
+
+- A phone on the same Wi-Fi can browse and cast to a TV.
+- A full WCAG 2.2 AA contrast and keyboard-navigation pass.
+- The UI and CLI produce identical behaviour for every operation.
+
+---
+
+## Phase 6 — Google Cast
+
+**Goal:** Cast to Chromecast, LG 2024+, and Samsung 2026+.
+
+- [ ] `protocol/cast` — TLS transport, protobuf framing
+- [ ] `protocol/cast` — the four namespaces
+- [ ] `protocol/cast` — receiver launch and `transportId` handshake
+- [ ] `protocol/cast` — heartbeat
+- [ ] `protocol/cast` — `LOAD` / `PLAY` / `PAUSE` / `STOP` / `SEEK`
+- [ ] `protocol/cast` — external WebVTT subtitles
+- [ ] Device merging: one TV advertising both DLNA and Cast appears once
+- [ ] Tests against a Cast simulator
+
+**Exit criteria:**
+
+- A file plays on a Chromecast.
+- An LG 2024 TV is driven via Cast.
+- A TV advertising both protocols appears as one device.
+
+---
+
+## Phase 7 — Polish and release
+
+- [ ] AirPlay video adapter (optional)
+- [ ] `streamcast serve` — standalone directory serving
+- [ ] Playlist / queue support
+- [ ] Resume position memory
+- [ ] macOS menu bar presence
+- [ ] Homebrew formula, `go install`, release binaries
+- [ ] Device test checklist run against real hardware
+- [ ] README with screenshots
+- [ ] First release: `v0.1.0`
+
+---
+
+## Milestone summary
+
+| Phase | Deliverable | Risk |
+|---|---|---|
+| 0 | Specification | — |
+| 1 | Discovery + media server | Low |
+| 2 | DLNA casting | Medium — protocol quirks |
+| 3 | Negotiation | Medium — capability accuracy |
+| 4 | Transcoding | Medium — hardware variance |
+| 5 | Web UI | Medium — accessibility is work |
+| 6 | Google Cast | Medium — protobuf |
+| 7 | Release | Low |
+
+---
+
+## Requirement traceability
+
+Every requirement from [`SPEC.md`](SPEC.md) maps to a phase that delivers it.
+
+| Phase | Requirements delivered |
+|---|---|
+| 1 | FR-DISC-1 … FR-DISC-9, FR-SRV-1 … FR-SRV-13, FR-CFG-1 … FR-CFG-5 |
+| 2 | FR-PROTO-1, FR-PROTO-3, FR-PROTO-8 … FR-PROTO-12, FR-CTRL-1 … FR-CTRL-5, FR-UI-1 |
+| 3 | FR-TRANS-1, FR-TRANS-2, FR-TRANS-3, FR-TRANS-4 |
+| 4 | FR-TRANS-5 … FR-TRANS-9, FR-TRANS-12, FR-TRANS-13, FR-TRANS-10, FR-TRANS-11 |
+| 5 | FR-UI-1 … FR-UI-8, FR-CTRL-6, FR-CTRL-7, FR-CFG-1, FR-CFG-6, FR-CFG-7, FR-PRIV-1 … FR-PRIV-4 |
+| 6 | FR-DISC-3, FR-DISC-4, FR-PROTO-4 … FR-PROTO-7, FR-PROTO-13 |
+| 7 | FR-PROTO-15, FR-UI-9, FR-UI-10, FR-UI-11, FR-CFG-8, FR-CTRL-8, FR-TRANS-14, FR-PRIV-5, FR-DISC-7 |
+
+**Requirements not yet assigned to a phase** — deliberately deferred, and
+listed here so nothing is silently dropped:
+
+| Requirement | Why deferred |
+|---|---|
+| FR-DISC-9 (device state display) | Partially delivered in Phase 2 (polling); the UI surface lands in Phase 5. |
+| FR-PROTO-14 (GENA events) | Polling satisfies v1; GENA is an optimisation. |
+| FR-PROTO-16 (DIAL / Roku ECP) | Post-v1 protocol adapters. |
+| FR-SRV-11, FR-SRV-12 | `If-Range` and `CaptionInfo.sec` are Should-tier; scheduled for Phase 7 alongside the subtitle work. |
+
+**Non-functional requirements:**
+
+| NFR | Delivered in |
+|---|---|
+| NFR-1 (latency ≤ 3 s) | Phase 2, verified in Phase 4 with the cache |
+| NFR-2 (idle CPU < 1%) | Phase 1 |
+| NFR-3 (bounded memory) | Phase 1 — enforced by the streaming test |
+| NFR-4 (≥ 200 Mbps sustained) | Phase 1 — enforced by a throughput test |
+| NFR-5 (web UI < 1 s) | Phase 5 |
+| NFR-6 (protocol unit tests) | Phases 2 and 6 |
+| NFR-7 (reproducible CI builds) | Phase 1 |
+| NFR-8 (no runtime dependencies) | Phase 1 |
+| NFR-9 (graceful degradation) | Phase 2 |
+| NFR-10 (binary ≤ 30 MB) | Phase 7 |
+
+---
+
+## Dependencies on external factors
+
+| Factor | Affects | Mitigation |
+|---|---|---|
+| `ffmpeg` availability | Phases 3–4 | Detect at startup; degrade to direct-play only; document install steps per platform |
+| Real TV access | Phases 2, 6, 7 | The protocol simulator in CI; a device-test checklist for release sign-off |
+| VideoToolbox on the maintainer's Mac | Phase 4 | The simulator covers the pipeline; hardware encoding is a small swap |
+| Cast protocol stability | Phase 6 | Cast is an optional adapter; DLNA remains the baseline |
+
+---
+
+## Explicitly deferred
+
+| Item | Why |
+|---|---|
+| Samsung 2014 legacy API | Tizen covers the realistic base; the reference library is LGPL-3.0 |
+| AirPlay audio / RAOP | A separate protocol stack with pairing and crypto |
+| Miracast / screen mirroring | A different product domain |
+| Media server features (library DB, metadata, artwork) | Explicitly out of scope per the spec |
+| Multi-room sync | Research-grade clock synchronisation |
+| Internet-hosted remote access | Large security surface |
+| Roku / DIAL / ECP | Post-v1 protocol adapters |
