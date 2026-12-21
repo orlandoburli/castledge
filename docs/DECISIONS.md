@@ -1115,3 +1115,57 @@ interface and advertises that interface's address.
 `PLAYING`. A renderer that has accepted the URI but not been told to play is
 in `STOPPED`, so the sender must not treat `STOPPED` as a failure during the
 `SetAVTransportURI` → `Play` window. See ADR-016.
+
+---
+
+## ADR-022b: Second-instance discovery, and what a real TV actually does
+
+**Status:** Accepted.
+
+**Context.** Testing the CLI against a real TV exposed a design flaw that the
+emulator could not: every CLI command started its own application instance,
+and the second instance could not bind UDP 1900 because the first still held
+it. On Linux and macOS, `SO_REUSEADDR` alone does not permit two sockets on
+the same port — `SO_REUSEPORT` is required.
+
+**Decision.**
+
+1. `SO_REUSEPORT` is set on Unix (it was already set on Windows via
+   `SO_REUSEADDR`, which is what Windows needs). Two instances can now listen
+   on UDP 1900 and both receive every datagram.
+
+2. The control commands (`pause`, `play`, `stop`, `seek`) fall back to a
+   **direct device connection** when discovery cannot start, using a device
+   URL from `STREAMCAST_DEVICE_URL` or a `--device-url` flag. A control
+   command no longer depends on the discovery socket being free.
+
+**What the real TV was measured to do**
+
+Against a Samsung Q80 Series (55), `QN55Q80TAGXZD`, Tizen, 4K, wireless:
+
+| Observation | Detail |
+|---|---|
+| M-SEARCH is answered | Immediately, with `LOCATION: http://<ip>:9197/dmr`. |
+| NOTIFY is rare | None observed in 35 s of passive listening. The device was found by M-SEARCH. |
+| The description is at `/dmr` | A bare path with no filename. |
+| Control URLs are `/upnp/control/<Service>1` | Not the `/dmr/<Service>/control` shape the emulator uses. |
+| Fetch sequence | `HEAD` probe → full `GET` → `HEAD` → `GET` with `Range: bytes=0-` → `GET` with `Range: bytes=<offset>-` at a 64 KiB granularity. |
+| Paused state | `PAUSED_PLAYBACK`, not `PAUSED`. |
+| A loopback media URL | Fails with `716 Resource not found`, because on the TV, 127.0.0.1 is the TV. |
+| DIDL-Lite escaping | `&#34;` is rejected with `402 Invalid Args`; `&quot;` is accepted. |
+| DLNA header casing | `Contentfeatures.dlna.org` is ignored; `contentFeatures.dlna.org` is honoured. |
+
+**Correction to the earlier research.** The widely repeated claim that
+"Samsung TVs do not answer SSDP M-SEARCH" is **not true for this model** — it
+answered instantly. It remains true for some other Samsung models, and the
+research that first reported it was a single user's observation. The correct
+posture is to do both: probe with M-SEARCH *and* listen for NOTIFY. Neither
+alone covers every model.
+
+**Consequences.**
+
+- The `PAUSED_PLAYBACK` state is handled, so a paused stream no longer looks
+  stopped and a resume no longer looks like a failure.
+- The `SO_REUSEPORT` requirement is documented, because forgetting it breaks
+  every second instance.
+- The real-device test remains opt-in, so CI is unaffected.

@@ -280,9 +280,18 @@ const (
 	StateStopped        TransportState = "STOPPED"
 	StatePlaying        TransportState = "PLAYING"
 	StatePaused         TransportState = "PAUSED"
+	StatePausedPlayback TransportState = "PAUSED_PLAYBACK"
 	StateTransitioning  TransportState = "TRANSITIONING"
 	StateNoMediaPresent TransportState = "NO_MEDIA_PRESENT"
 )
+
+// IsPaused reports whether the state is one of the paused forms.
+//
+// Samsung reports PAUSED_PLAYBACK, while the specification and most other
+// renderers report PAUSED. Both mean the same thing, so both are accepted.
+func (s TransportState) IsPaused() bool {
+	return s == StatePaused || s == StatePausedPlayback
+}
 
 // GetTransportInfo returns the current transport state.
 func (c *Client) GetTransportInfo(ctx context.Context) (TransportState, error) {

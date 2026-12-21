@@ -139,26 +139,10 @@ func runServe(ctx context.Context, args []string) error {
 	fs := parseFlags(args, map[string]bool{})
 
 	cfg, err := loadConfig()
-	if err == nil {
-		// The flags override the configuration file.
-		if v := fs.str("host", ""); v != "" {
-			cfg.Host = v
-		}
-		if v := fs.str("interface", ""); v != "" {
-			cfg.Interface = v
-		}
-		if v := fs.str("port", ""); v != "" {
-			if p, err := strconv.Atoi(v); err == nil {
-				cfg.Port = p
-			}
-		}
-		if v := fs.str("log-level", ""); v != "" {
-			cfg.LogLevel = v
-		}
-	}
 	if err != nil {
 		return err
 	}
+	applyFlags(&cfg, fs)
 	if err != nil {
 		return err
 	}
@@ -189,6 +173,7 @@ func runDevices(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
+	applyFlags(&cfg, fs)
 	log := logger(cfg.LogLevel)
 	if fs.bool("json") {
 		log = logger("error")
@@ -252,6 +237,7 @@ func runCast(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
+	applyFlags(&cfg, fs)
 	log := logger(cfg.LogLevel)
 
 	path := fs.arg(0)
@@ -275,7 +261,7 @@ func runCast(ctx context.Context, args []string) error {
 	}
 	defer a.Shutdown()
 
-	searchCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	searchCtx, cancel := context.WithTimeout(ctx, discoveryTimeout(fs))
 	defer cancel()
 	a.Search(searchCtx)
 
@@ -310,6 +296,7 @@ func runStatus(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
+	applyFlags(&cfg, fs)
 	log := logger(cfg.LogLevel)
 
 	a, err := app.New(app.Options{Config: cfg, Logger: log})
@@ -321,7 +308,7 @@ func runStatus(ctx context.Context, args []string) error {
 	}
 	defer a.Shutdown()
 
-	searchCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	searchCtx, cancel := context.WithTimeout(ctx, discoveryTimeout(fs))
 	defer cancel()
 	a.Search(searchCtx)
 
@@ -340,6 +327,7 @@ func runTransport(ctx context.Context, args []string, action string) error {
 	if err != nil {
 		return err
 	}
+	applyFlags(&cfg, fs)
 	log := logger(cfg.LogLevel)
 
 	a, err := app.New(app.Options{Config: cfg, Logger: log})
@@ -351,17 +339,13 @@ func runTransport(ctx context.Context, args []string, action string) error {
 	}
 	defer a.Shutdown()
 
-	searchCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	searchCtx, cancel := context.WithTimeout(ctx, discoveryTimeout(fs))
 	defer cancel()
 	a.Search(searchCtx)
 
-	devices := a.Devices()
-	if len(devices) == 0 {
-		return fmt.Errorf("no devices found")
-	}
-	target, ok := pickDevice(devices, fs.str("device", ""))
-	if !ok {
-		return fmt.Errorf("no device matching %q", fs.str("device", ""))
+	target, err := resolveDevice(a, fs.str("device", ""))
+	if err != nil {
+		return err
 	}
 
 	switch action {
@@ -385,6 +369,7 @@ func runSeek(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
+	applyFlags(&cfg, fs)
 	log := logger(cfg.LogLevel)
 
 	position := fs.arg(0)
@@ -401,23 +386,32 @@ func runSeek(ctx context.Context, args []string) error {
 	}
 	defer a.Shutdown()
 
-	searchCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	searchCtx, cancel := context.WithTimeout(ctx, discoveryTimeout(fs))
 	defer cancel()
 	a.Search(searchCtx)
 
-	devices := a.Devices()
-	if len(devices) == 0 {
-		return fmt.Errorf("no devices found")
-	}
-	target, ok := pickDevice(devices, fs.str("device", ""))
-	if !ok {
-		return fmt.Errorf("no device matching %q", fs.str("device", ""))
+	target, err := resolveDevice(a, fs.str("device", ""))
+	if err != nil {
+		return err
 	}
 	if err := a.Seek(ctx, target.ID, position); err != nil {
 		return err
 	}
 	fmt.Printf("seek: ok\n")
 	return nil
+}
+
+// discoveryTimeout returns how long to wait for devices to appear.
+//
+// A Samsung TV broadcasts its NOTIFY when it is powered on, so a short wait
+// can find nothing. The default is generous enough for that.
+func discoveryTimeout(fs *flagSet) time.Duration {
+	if v := fs.str("timeout", ""); v != "" {
+		if d, err := time.ParseDuration(v); err == nil && d > 0 {
+			return d
+		}
+	}
+	return 10 * time.Second
 }
 
 // pickDevice finds a device by name substring, defaulting to the first.
@@ -436,6 +430,34 @@ func pickDevice(devices []app.DeviceInfo, name string) (app.DeviceInfo, bool) {
 	return app.DeviceInfo{}, false
 }
 
+// resolveDevice finds the target device.
+//
+// Discovery is tried first. When it fails — which happens when another
+// instance already holds the discovery socket — a device address given
+// explicitly is used instead, so the control commands still work.
+func resolveDevice(a *app.App, name string) (app.DeviceInfo, error) {
+	if d, ok := a.FindDevice(name); ok {
+		return *d, nil
+	}
+	if url := os.Getenv("STREAMCAST_DEVICE_URL"); url != "" {
+		if !a.ConnectToDevice(url) {
+			return app.DeviceInfo{}, fmt.Errorf("could not reach the device at %s", url)
+		}
+		if d, ok := a.FindDevice(name); ok {
+			return *d, nil
+		}
+	}
+	return app.DeviceInfo{}, fmt.Errorf("no device found%s", deviceHint(name))
+}
+
+// deviceHint explains what to do when no device was found.
+func deviceHint(name string) string {
+	if name == "" {
+		return ""
+	}
+	return fmt.Sprintf(" matching %q", name)
+}
+
 // loadConfig reads the configuration, honouring STREAMCAST_CONFIG.
 func loadConfig() (config.Config, error) {
 	path := os.Getenv("STREAMCAST_CONFIG")
@@ -443,6 +465,32 @@ func loadConfig() (config.Config, error) {
 		path = config.DefaultPath()
 	}
 	return config.Load(path)
+}
+
+// applyFlags overlays the command line flags on the configuration.
+//
+// Every subcommand needs this, not just the server: a flag that is accepted
+// but ignored is worse than a flag that is rejected.
+func applyFlags(cfg *config.Config, fs *flagSet) {
+	if v := fs.str("host", ""); v != "" {
+		cfg.Host = v
+	}
+	if v := fs.str("interface", ""); v != "" {
+		cfg.Interface = v
+	}
+	if v := fs.str("port", ""); v != "" {
+		if p, err := strconv.Atoi(v); err == nil {
+			cfg.Port = p
+		}
+	}
+	if v := fs.str("log-level", ""); v != "" {
+		cfg.LogLevel = v
+	}
+	if v := fs.str("config", ""); v != "" {
+		if c, err := config.Load(v); err == nil {
+			*cfg = c
+		}
+	}
 }
 
 func printJSON(v any) error {

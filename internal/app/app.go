@@ -99,14 +99,26 @@ func (a *App) Shutdown() {
 	}
 }
 
-// Search runs one discovery pass and waits for the results.
+// Search waits for devices to be discovered.
+//
+// It returns as soon as at least one device is known, or when the context
+// expires. A fixed sleep would be wrong in both directions: too short when a
+// Samsung TV takes a moment to broadcast its NOTIFY, and too long when a
+// device is already known.
 func (a *App) Search(ctx context.Context) {
-	deadline := time.Now().Add(3 * time.Second)
-	for time.Now().Before(deadline) {
+	if a.DeviceCount() > 0 {
+		return
+	}
+	ticker := time.NewTicker(100 * time.Millisecond)
+	defer ticker.Stop()
+	for {
 		select {
 		case <-ctx.Done():
 			return
-		case <-time.After(100 * time.Millisecond):
+		case <-ticker.C:
+			if a.DeviceCount() > 0 {
+				return
+			}
 		}
 	}
 }
@@ -211,6 +223,37 @@ func (a *App) Devices() []DeviceInfo {
 
 // DeviceCount returns the number of known devices.
 func (a *App) DeviceCount() int { return a.reg.Len() }
+
+// FindDevice returns a device whose name contains the given text.
+//
+// The match is case-insensitive and by substring, so "living" finds
+// "[TV] Living Room".
+func (a *App) FindDevice(name string) (*DeviceInfo, bool) {
+	if name == "" {
+		list := a.Devices()
+		if len(list) == 0 {
+			return nil, false
+		}
+		return &list[0], true
+	}
+	for _, d := range a.Devices() {
+		if strings.Contains(strings.ToLower(d.Name), strings.ToLower(name)) {
+			return &d, true
+		}
+	}
+	return nil, false
+}
+
+// ConnectToDevice registers a device by its description URL.
+//
+// This is the manual path: a user who knows the address of their TV can add
+// it without relying on discovery working at all. It is also how a control
+// command reaches a device when the discovery socket is unavailable.
+func (a *App) ConnectToDevice(location string) bool {
+	before := a.reg.Len()
+	a.RegisterDevice(location)
+	return a.reg.Len() > before
+}
 
 // MediaBaseURL returns the base URL the TV uses to fetch media.
 //

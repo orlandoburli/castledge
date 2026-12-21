@@ -201,7 +201,7 @@ func (c *Client) waitForPlaying(ctx context.Context, timeout, interval time.Dura
 		state, err := c.GetTransportInfo(ctx)
 		if err == nil {
 			last = state
-			if state == StatePlaying || state == StatePaused {
+			if state == StatePlaying || state.IsPaused() {
 				return state, nil
 			}
 		}
