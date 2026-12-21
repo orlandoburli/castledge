@@ -1044,3 +1044,74 @@ mobile-first pressure that would have argued for a responsive-first design.
 - LAN access can be deferred; it is no longer on the critical path.
 - The subtitle styling controls live in the admin UI, in the cast panel, and
   apply to the cast being made.
+
+---
+
+## ADR-022a: Real-device findings from the Samsung Q80 (2026-12-21)
+
+**Status:** Accepted. These are corrections to the protocol design, found by
+testing against a real TV rather than the emulator.
+
+### The metadata escaping must use named entities
+
+Go's `xml.EscapeText` emits the numeric character references `&#34;` and
+`&#39;` for the quote and apostrophe. Those are valid XML, but **Samsung's
+parser rejects them**: a Q80 answered `402 Invalid Args` for DIDL-Lite
+metadata escaped that way, and accepted the identical metadata escaped with
+the named entities `&quot;` and `&apos;`.
+
+This is a Samsung parser bug — the numeric form is conformant — but it is a
+real device, so it has to be worked around. The escaping now emits the named
+forms.
+
+This one was invisible to the emulator, which accepted either. It would have
+broken every Samsung cast.
+
+### The DLNA headers must keep their camelCase
+
+`http.Header.Set` canonicalises the key, which turns
+`contentFeatures.dlna.org` into `Contentfeatures.dlna.org` and
+`transferMode.dlna.org` into `Transfermode.dlna.org`. **Samsung's firmware is
+case-sensitive here** and ignores the headers otherwise.
+
+The media server now writes those two headers directly into the header map,
+bypassing `Set`, so the camelCase survives to the wire. This was verified by
+reading the raw bytes off a socket.
+
+### The device description is at `/dmr`, not `/dmr/description.xml`
+
+The real TV serves its description document at the path `/dmr` — a bare path
+with no filename. The `LOCATION` header in its NOTIFY points there, so the
+sender must follow it rather than assuming a conventional path.
+
+### The control URLs are `/upnp/control/<ServiceName>1`
+
+Not the `/dmr/<Service>/control` shape the emulator uses. This is why control
+URLs are always read from the description document and never constructed.
+
+### What the TV actually does, in order
+
+Captured from a real Q80 fetching a served file:
+
+1. `HEAD /file.mp4` — the probe, with no `User-Agent` and no `Accept-Ranges`.
+2. `GET /file.mp4` — a full fetch, no `Range`.
+3. `HEAD` then `GET` with `Range: bytes=0-`.
+4. `GET` with `Range: bytes=<offset>-` — **the seek bar**, at a 64 KiB or
+   96 KiB granularity.
+
+The range granularity is worth noting: the TV seeks in fixed-size chunks
+rather than to an exact byte, so a seek lands within one chunk of the target.
+
+### The renderer needs a LAN-reachable URL
+
+A URL of `http://127.0.0.1:PORT/...` fails with `716 Resource not found`,
+because on the TV, 127.0.0.1 is the TV itself. The advertised address must be
+the host's LAN address. This is why the media server binds to a specific
+interface and advertises that interface's address.
+
+### Observed state machine
+
+`NO_MEDIA_PRESENT` → `TRANSITIONING` (while the file is fetched) →
+`PLAYING`. A renderer that has accepted the URI but not been told to play is
+in `STOPPED`, so the sender must not treat `STOPPED` as a failure during the
+`SetAVTransportURI` → `Play` window. See ADR-016.

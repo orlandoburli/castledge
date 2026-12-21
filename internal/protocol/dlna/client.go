@@ -458,12 +458,21 @@ func decodeSOAPResponse[T any](body []byte, responseElement string, out *soapRes
 // The DIDL-Lite metadata is embedded in the SOAP body as a string value, so
 // it must be escaped. Doing it wrong produces a renderer that silently
 // ignores the metadata.
+//
+// Go's xml.EscapeText emits the numeric character references &#34; and
+// &#39; for the quote and apostrophe. Those are valid XML, but Samsung's
+// parser rejects them: a real Q80 answered "402 Invalid Args" for
+// metadata escaped that way and accepted the same metadata escaped with
+// the named entities. The named forms are used instead.
 func escapeXML(s string) string {
 	var buf bytes.Buffer
 	if err := xml.EscapeText(&buf, []byte(s)); err != nil {
 		return ""
 	}
-	return buf.String()
+	escaped := buf.String()
+	escaped = strings.ReplaceAll(escaped, "&#34;", "&quot;")
+	escaped = strings.ReplaceAll(escaped, "&#39;", "&apos;")
+	return escaped
 }
 
 // joinURL resolves a possibly-relative control URL against a base.
@@ -481,3 +490,6 @@ func joinURL(base, ref string) string {
 	}
 	return b.ResolveReference(r).String()
 }
+
+// EscapeForTest exposes the escaping for diagnostics.
+func EscapeForTest(s string) string { return escapeXML(s) }

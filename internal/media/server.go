@@ -102,11 +102,18 @@ func (s *Server) serveResource(w http.ResponseWriter, r *http.Request, resource 
 
 	header := w.Header()
 	header.Set("Content-Type", src.ContentType())
+	// The DLNA headers are written directly into the map rather than
+	// through Set().
+	//
+	// Set canonicalises the key, which turns "contentFeatures.dlna.org"
+	// into "Contentfeatures.dlna.org". Samsung's firmware is
+	// case-sensitive here and ignores the header otherwise, so the
+	// camelCase form has to survive to the wire.
 	for k, v := range s.dlnaHeaders {
-		header.Set(k, v)
+		header[k] = []string{v}
 	}
 	for k, v := range resource.ExtraHeaders {
-		header.Set(k, v)
+		header[k] = []string{v}
 	}
 	header.Set("Server", "StreamCast")
 
