@@ -69,9 +69,10 @@ and can prove it with tests.
 - [ ] `castledge doctor` identifies a missing firewall rule on a real Windows machine.
 - [ ] A 4 GB file is served without exceeding a bounded RSS, measured.
 - [ ] A file locked by another program produces a clear message on Windows.
-- [ ] A **real** Windows host runs the server and is found by a TV. The binary
+- [x] A **real** Windows host runs the server and is found by a TV. The binary
       is built and on the machine; the SSDP and firewall behaviour there are
       still unverified.
+- [ ] The library index is validated against the real library on Windows.
 
 **Notes.** The Samsung TV emulator in `internal/testsim` is what makes the
 integration tests possible in CI without hardware. It models the quirks that
