@@ -61,10 +61,14 @@ and can prove it with tests.
 - [x] Startup fails loudly if the SSDP socket cannot bind.
 - [x] Unit tests cover the range matrix.
 - [x] A file is served without being buffered — the source is streamed.
-- [ ] A **real** TV on the LAN is found, including a Samsung via NOTIFY.
+- [x] A **real** TV on the LAN is found and cast to. Verified against a
+      Samsung Q80 Series (55), `QN55Q80TAGXZD`, Tizen, 4K: cast, pause,
+      resume, seek, and stop all confirmed, with the position advancing on
+      the device.
 - [ ] `streamcast doctor` identifies a missing firewall rule on a real Windows machine.
 - [ ] A 4 GB file is served without exceeding a bounded RSS, measured.
 - [ ] A file locked by another program produces a clear message on Windows.
+- [ ] A **real** Windows host runs the server and is found by a TV.
 
 **Notes.** The Samsung TV emulator in `internal/testsim` is what makes the
 integration tests possible in CI without hardware. It models the quirks that
