@@ -471,7 +471,9 @@ func (a *App) Seek(ctx context.Context, deviceID, position string) error {
 		// position, which the renderer does not expose reliably.
 		unit = "REL_TIME"
 	}
-	if err := client.Seek(ctx, unit, target); err != nil {
+	// A renderer that is still loading answers a seek with 701, so the
+	// seek is retried briefly rather than reported as a failure.
+	if err := client.SeekWithRetry(ctx, unit, target, 5*time.Second); err != nil {
 		return err
 	}
 	return nil

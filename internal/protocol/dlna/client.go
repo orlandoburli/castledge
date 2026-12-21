@@ -74,6 +74,20 @@ func IsTransportLocked(err error) bool {
 	return se.Code == ErrTransportLocked
 }
 
+// IsTransitionNotAvailable reports whether the error is the 701 that a
+// renderer returns for an action the current state does not allow.
+//
+// A seek sent while the renderer is still TRANSITIONING gets a 701. That is
+// a timing problem, not a refusal: the renderer has not finished loading the
+// media yet. The action should be retried once it is playing.
+func IsTransitionNotAvailable(err error) bool {
+	var se *SOAPError
+	if !asSOAPError(err, &se) {
+		return false
+	}
+	return se.Code == ErrTransitionNotAvailable
+}
+
 // IsFormatNotSupported reports whether the renderer refused the media.
 func IsFormatNotSupported(err error) bool {
 	var se *SOAPError
@@ -271,6 +285,38 @@ func (c *Client) Seek(ctx context.Context, unit, target string) error {
 		escapeXML(unit), escapeXML(target))
 	_, err := c.call(ctx, c.ControlURL, avTransport, "Seek", args)
 	return err
+}
+
+// SeekWithRetry seeks, retrying while the renderer is still loading.
+//
+// A renderer that is TRANSITIONING answers a seek with 701, because the
+// transport is not yet in a state where the action is legal. That is a
+// timing problem rather than a refusal, so the seek is retried until the
+// renderer is playing or the budget runs out.
+//
+// This was measured on a Samsung 7 Series: a seek issued while the renderer
+// was still loading returned 701 and did nothing.
+func (c *Client) SeekWithRetry(ctx context.Context, unit, target string, timeout time.Duration) error {
+	deadline := time.Now().Add(timeout)
+	interval := 250 * time.Millisecond
+
+	for {
+		err := c.Seek(ctx, unit, target)
+		if err == nil {
+			return nil
+		}
+		if !IsTransitionNotAvailable(err) {
+			return err
+		}
+		if time.Now().After(deadline) {
+			return fmt.Errorf("dlna: seek was refused for %s while the renderer was loading: %w", timeout, err)
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(interval):
+		}
+	}
 }
 
 // TransportState is a renderer's current transport state.
