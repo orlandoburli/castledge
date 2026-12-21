@@ -1,4 +1,4 @@
-# Contributing to StreamCast
+# Contributing to Castledge
 
 Thanks for considering a contribution. This project is young and the
 specification is the source of truth — read the relevant document first.
@@ -18,7 +18,7 @@ git clone https://github.com/<org>/streaming-tv.git
 cd streaming-tv
 go build ./...
 go test ./...
-./streamcast devices
+./castledge devices
 ```
 
 ---
@@ -36,7 +36,7 @@ go test ./...
 ## Code layout
 
 ```
-cmd/streamcast/          CLI entry point
+cmd/castledge/          CLI entry point
 internal/
   discovery/             SSDP, mDNS, description parsing, device registry
   protocol/
@@ -98,7 +98,7 @@ These areas need care. If you touch them, read the linked document first.
 ### Golden fixtures
 
 The most valuable fixtures are **recorded SOAP exchanges from real Samsung and
-LG TVs**. If you have a TV, run `streamcast diagnose <device> --verbose`,
+LG TVs**. If you have a TV, run `castledge diagnose <device> --verbose`,
 capture the output, and open a pull request adding it under
 `internal/protocol/dlna/testdata/`. Redact your network details.
 
@@ -190,8 +190,8 @@ Include:
 1. What you did
 2. What you expected
 3. What happened
-4. `streamcast version`
-5. `streamcast diagnose "<device>" --verbose` — **redact your IP addresses and
+4. `castledge version`
+5. `castledge diagnose "<device>" --verbose` — **redact your IP addresses and
    device names first**
 
 Device quirks are the hard part of this project. A good bug report with the

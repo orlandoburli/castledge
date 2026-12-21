@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/streamcast/streamcast/internal/media"
-	"github.com/streamcast/streamcast/internal/protocol/dlna"
+	"github.com/orlandoburli/castledge/internal/media"
+	"github.com/orlandoburli/castledge/internal/protocol/dlna"
 )
 
 // TestRealTV casts to a real device on the LAN.
@@ -73,7 +73,7 @@ func TestRealTV(t *testing.T) {
 	t.Logf("media URL: %s", mediaURL)
 
 	didl := dlna.BuildDIDL(dlna.DIDLOptions{
-		Title: "StreamCast Test", URI: mediaURL, ContentType: src.Type, SizeBytes: src.Size,
+		Title: "Castledge Test", URI: mediaURL, ContentType: src.Type, SizeBytes: src.Size,
 	})
 
 	result, err := client.Cast(context.Background(), dlna.CastRequest{

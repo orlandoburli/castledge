@@ -1,10 +1,10 @@
-# StreamCast — Windows Deployment
+# Castledge — Windows Deployment
 
-Running StreamCast on a Windows machine: what changes, what breaks, and how to
+Running Castledge on a Windows machine: what changes, what breaks, and how to
 make it work.
 
 **This is the primary deployment target.** macOS and Linux remain supported,
-but Windows is where StreamCast is expected to run.
+but Windows is where Castledge is expected to run.
 
 ---
 
@@ -38,7 +38,7 @@ On Linux, only one socket per (group, port) receives a given datagram, so a
 second listener needs `SO_REUSEPORT`. On Windows, **every** socket in the
 group receives it — provided `SO_REUSEADDR` is set before `bind()`.
 
-This matters because StreamCast needs to listen on UDP 1900 while other
+This matters because Castledge needs to listen on UDP 1900 while other
 software on the same machine may also want it.
 
 **Implementation requirement:** set `SO_REUSEADDR` on the SSDP socket before
@@ -58,7 +58,7 @@ Windows ships a service — *SSDP Discovery Service* — that binds UDP 1900 and
 > Discovery from the Service manager (launch services.msc)"
 > — [`pkapteijn/samsungtv-rc`](https://github.com/pkapteijn/samsungtv-rc)
 
-**This is a hard requirement for the primary platform.** StreamCast must:
+**This is a hard requirement for the primary platform.** Castledge must:
 
 1. **Detect the conflict at startup** — try to bind UDP 1900 on the specific
    interface address and report whether another process holds it.
@@ -72,12 +72,12 @@ Windows ships a service — *SSDP Discovery Service* — that binds UDP 1900 and
    `Set-Service … -StartupType Disabled` also works but breaks Windows'
    own "Cast to Device" feature, so *Manual* is the better default.
 3. **Offer to do it for them** — an optional elevated helper, or simply a
-   copy-pasteable command. StreamCast must **not** silently require admin
+   copy-pasteable command. Castledge must **not** silently require admin
    rights for normal operation; discovery can proceed without the service
    stopped in many cases, because the SSDP service's presence does not
    necessarily prevent M-SEARCH *responses* — it primarily affects NOTIFY.
 
-**Do not require administrator privileges.** StreamCast should run as a normal
+**Do not require administrator privileges.** Castledge should run as a normal
 user. The firewall rule and the service stop are one-time setup steps that
 the setup wizard offers to perform or print.
 
@@ -89,7 +89,7 @@ the setup wizard offers to perform or print.
 ### 2.3 Network profile
 
 The Windows Firewall assigns different rules per network profile
-(Domain / Private / Public). StreamCast's media server must be allowed on the
+(Domain / Private / Public). Castledge's media server must be allowed on the
 profile the machine is actually using.
 
 **Setup requirement:** the wizard must detect the current profile and report
@@ -109,11 +109,11 @@ PowerShell:
 
 ```powershell
 # SSDP discovery
-New-NetFirewallRule -DisplayName "StreamCast SSDP" `
+New-NetFirewallRule -DisplayName "Castledge SSDP" `
   -Direction Inbound -Protocol UDP -LocalPort 1900 -Action Allow -Profile Private
 
-# Media server (replace 19100 with the port StreamCast is configured to use)
-New-NetFirewallRule -DisplayName "StreamCast Media" `
+# Media server (replace 19100 with the port Castledge is configured to use)
+New-NetFirewallRule -DisplayName "Castledge Media" `
   -Direction Inbound -Protocol TCP -LocalPort 19100 -Action Allow -Profile Private
 ```
 
@@ -184,7 +184,7 @@ at best**. The mitigations:
 **Native Windows binary.** No container, no WSL2, no multicast surprises.
 
 ```
-streamcast.exe serve D:\Movies --port 19100
+castledge.exe serve D:\Movies --port 19100
 ```
 
 If a container is required (for example, to run on a server), use
@@ -215,7 +215,7 @@ hardware encoders.
 ffmpeg -hide_banner -encoders | Select-String "nvenc|qsv|amf|vaapi"
 ```
 
-The equivalent of the macOS `videotoolbox` check. StreamCast runs this at
+The equivalent of the macOS `videotoolbox` check. Castledge runs this at
 startup, caches the result, and picks the best available encoder.
 
 ### 4.3 Encoder selection on Windows
@@ -309,19 +309,19 @@ This happens when:
 
 **Do not** hold the source file open for the whole session. Open it, read the
 range, close it. That reduces the window during which another program is
-blocked — and it means StreamCast is not the thing preventing the user from
+blocked — and it means Castledge is not the thing preventing the user from
 deleting the file.
 
 ---
 
 ## 7. Running as a service
 
-StreamCast should be able to run without a logged-in user, so it can start at
+Castledge should be able to run without a logged-in user, so it can start at
 boot.
 
 | Mechanism | Notes |
 |---|---|
-| **Windows Service** via `golang.org/x/sys/windows/svc` | The native way. StreamCast should support being hosted as a service: no console window, a service control handler, and clean start/stop. |
+| **Windows Service** via `golang.org/x/sys/windows/svc` | The native way. Castledge should support being hosted as a service: no console window, a service control handler, and clean start/stop. |
 | **Task Scheduler** — "Run at startup" | Simpler, and it works with an interactive session. Recommended for v1 if the Service integration is deferred. |
 | **NSSM** or `sc.exe` wrapping | Works but adds a third-party dependency. |
 
@@ -341,7 +341,7 @@ boot.
 ## 8. Windows-specific configuration
 
 ```yaml
-# %APPDATA%\StreamCast\config.yaml
+# %APPDATA%\Castledge\config.yaml
 media:
   roots:
     - "D:\\Movies"
@@ -362,7 +362,7 @@ transcode:
   video_encoder: auto       # auto | nvenc | qsv | amf | libx264 | libx265
   audio_encoder: auto
   cache:
-    dir: "C:\\Users\\<user>\\AppData\\Local\\StreamCast\\cache"
+    dir: "C:\\Users\\<user>\\AppData\\Local\\Castledge\\cache"
     max_size: 20GB
 
 ui:
@@ -387,14 +387,14 @@ about unquoted-looking paths that lost their backslashes.
 
 ## 9. The Windows setup checklist
 
-StreamCast should ship a `streamcast doctor` command (modelled on
+Castledge should ship a `castledge doctor` command (modelled on
 `ffmpeg`'s and `fluxcast`'s preflight) that checks all of this and prints a
 paste-ready report.
 
 ```
-$ streamcast doctor
+$ castledge doctor
 
-  StreamCast doctor — Windows
+  Castledge doctor — Windows
 
   [OK]   ffmpeg found: C:\ffmpeg\bin\ffmpeg.exe (ffmpeg 7.1.1)
   [OK]   ffprobe found
@@ -408,7 +408,7 @@ $ streamcast doctor
   [OK]   Media server port 19100 is reachable on 192.168.1.10
   [FAIL] Inbound firewall rule missing for TCP 19100.
          The TV will not be able to fetch the file. Run as Administrator:
-             New-NetFirewallRule -DisplayName "StreamCast Media" `
+             New-NetFirewallRule -DisplayName "Castledge Media" `
                -Direction Inbound -Protocol TCP -LocalPort 19100 `
                -Action Allow -Profile Private
   [OK]   3 devices discovered
@@ -442,7 +442,7 @@ is blocking it" in one step.
 | [`ARCHITECTURE.md`](ARCHITECTURE.md) | Windows as the primary target; service mode; `SO_REUSEADDR` requirement |
 | [`PROTOCOLS.md`](PROTOCOLS.md) | Windows multicast semantics; the SSDP Discovery service conflict |
 | [`TRANSCODE.md`](TRANSCODE.md) | NVENC / QSV / AMF instead of VideoToolbox; Windows process management |
-| [`API.md`](API.md) | Windows paths in config; `streamcast doctor`; service mode |
+| [`API.md`](API.md) | Windows paths in config; `castledge doctor`; service mode |
 | [`SECURITY.md`](SECURITY.md) | Windows firewall and service-account considerations |
 | [`ROADMAP.md`](ROADMAP.md) | A Windows-specific Phase 1 slice and a service-mode slice |
 | [`DECISIONS.md`](DECISIONS.md) | ADR for the Windows host, ADR for native-over-Docker |

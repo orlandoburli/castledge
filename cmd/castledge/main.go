@@ -1,4 +1,4 @@
-// Command streamcast streams local media to Samsung and LG smart TVs.
+// Command castledge streams local media to Samsung and LG smart TVs.
 package main
 
 import (
@@ -15,8 +15,8 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/streamcast/streamcast/internal/app"
-	"github.com/streamcast/streamcast/internal/config"
+	"github.com/orlandoburli/castledge/internal/app"
+	"github.com/orlandoburli/castledge/internal/config"
 )
 
 func main() {
@@ -198,7 +198,7 @@ func runServe(ctx context.Context, args []string) error {
 	}
 	defer a.Shutdown()
 
-	fmt.Printf("StreamCast is running.\n")
+	fmt.Printf("Castledge is running.\n")
 	fmt.Printf("  Web UI:    %s\n", a.WebURL())
 	fmt.Printf("  Media URL: %s\n", a.MediaBaseURL())
 	fmt.Printf("  Devices:   %d found\n", a.DeviceCount())
@@ -551,15 +551,15 @@ func truncate(s string, n int) string {
 }
 
 func printVersion() {
-	fmt.Printf("streamcast 0.1.0 (prototype)\n")
+	fmt.Printf("castledge 0.1.0 (prototype)\n")
 	fmt.Printf("go:        %s\n", runtime.Version())
 }
 
 func usage() {
-	fmt.Print(`streamcast — stream local video to Samsung and LG smart TVs
+	fmt.Print(`castledge — stream local video to Samsung and LG smart TVs
 
 Usage:
-  streamcast [command] [flags]
+  castledge [command] [flags]
 
 Commands:
   devices              List discovered renderers

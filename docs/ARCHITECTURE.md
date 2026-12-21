@@ -1,4 +1,4 @@
-# StreamCast — Architecture
+# Castledge — Architecture
 
 **Status:** Draft for review.
 
@@ -7,7 +7,7 @@
 ## 1. Design principles
 
 1. **The TV pulls. Always.** Every protocol in scope works the same way: the
-   renderer is given a URL and fetches the bytes itself. StreamCast is a
+   renderer is given a URL and fetches the bytes itself. Castledge is a
    *server* that also acts as a *control point*. There is no push path to
    maintain. This single constraint shapes the entire architecture.
 
@@ -42,7 +42,7 @@
 
 ```
 ┌──────────────────────────────────────────────────────────────────────┐
-│                           StreamCast host process                     │
+│                           Castledge host process                     │
 │                                                                      │
 │  ┌────────────┐   ┌──────────────┐   ┌────────────────────────────┐  │
 │  │   Web UI   │   │     CLI      │   │   Local HTTP API           │  │
@@ -452,7 +452,7 @@ device in one block for pasting into an issue.
 ### 6.4 Configuration
 
 ```yaml
-# ~/.config/streamcast/config.yaml
+# ~/.config/castledge/config.yaml
 media:
   roots:
     - ~/Movies
@@ -468,7 +468,7 @@ transcode:
   enabled: true
   video_encoder: auto   # auto | videotoolbox | nvenc | qsv | vaapi | libx264
   audio_encoder: auto
-  cache_dir: ~/.cache/streamcast
+  cache_dir: ~/.cache/castledge
   cache_max_size: 20GB
   max_resolution: 1920x1080
 ui:

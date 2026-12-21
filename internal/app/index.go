@@ -20,7 +20,7 @@ var indexHTML = []byte(`<!DOCTYPE html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>StreamCast</title>
+<title>Castledge</title>
 <style>
   :root { color-scheme: dark; }
   body {
@@ -57,7 +57,7 @@ var indexHTML = []byte(`<!DOCTYPE html>
 </style>
 </head>
 <body>
-<header><h1>StreamCast</h1></header>
+<header><h1>Castledge</h1></header>
 <main>
   <div id="devices">Looking for devices…</div>
 </main>

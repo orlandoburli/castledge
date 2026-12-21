@@ -1,7 +1,7 @@
 // Package testsim provides a fake Samsung TV that speaks real DLNA/UPnP AV
 // over real HTTP and SSDP on localhost.
 //
-// It exists so the StreamCast sender can be exercised end-to-end without
+// It exists so the Castledge sender can be exercised end-to-end without
 // hardware, including the Samsung behaviours that break real casts:
 //
 //   - a HEAD probe before playback, refused when Content-Length is missing,

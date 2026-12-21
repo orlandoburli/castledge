@@ -251,7 +251,7 @@ func (a *App) checkFirewall() Check {
 		c.Status = "fail"
 		c.Detail = "no inbound rule allows TCP " + port + "; the TV will not be able to fetch the file"
 		c.Fix = fmt.Sprintf(
-			"New-NetFirewallRule -DisplayName \"StreamCast Media\" -Direction Inbound "+
+			"New-NetFirewallRule -DisplayName \"Castledge Media\" -Direction Inbound "+
 				"-Protocol TCP -LocalPort %s -Action Allow -Profile Private", port)
 		return c
 	}
@@ -294,7 +294,7 @@ func (a *App) checkReachability() Check {
 // Format renders the report for the terminal.
 func (r *DoctorReport) Format() string {
 	var b strings.Builder
-	b.WriteString("StreamCast doctor — " + runtime.GOOS + "/" + runtime.GOARCH + "\n\n")
+	b.WriteString("Castledge doctor — " + runtime.GOOS + "/" + runtime.GOARCH + "\n\n")
 
 	for _, c := range r.Checks {
 		marker := "[OK]  "

@@ -6,8 +6,8 @@ import (
 	"os"
 	"testing"
 
-	"github.com/streamcast/streamcast/internal/app"
-	"github.com/streamcast/streamcast/internal/config"
+	"github.com/orlandoburli/castledge/internal/app"
+	"github.com/orlandoburli/castledge/internal/config"
 )
 
 // TestDeviceURLFallback checks the path used when discovery cannot bind.

@@ -1,10 +1,10 @@
-# StreamCast — Security
+# Castledge — Security
 
 ---
 
 ## 1. Threat model
 
-### 1.1 What StreamCast is
+### 1.1 What Castledge is
 
 A local-network media sender. It runs on the user's machine, serves files over
 HTTP on the LAN, and controls smart TVs on the same network.
@@ -26,11 +26,11 @@ HTTP on the LAN, and controls smart TVs on the same network.
 | A compromised renderer | Speaks UPnP/Cast back to the sender | Feed hostile responses to the parser |
 | A hostile TV on the network | Same as a compromised renderer | Same |
 | A passive network observer | Can read plaintext HTTP on the LAN | See what is being streamed; in a hostile environment, inject content |
-| A malicious ffmpeg input | A crafted media file | Exploit ffmpeg — StreamCast inherits this risk entirely |
+| A malicious ffmpeg input | A crafted media file | Exploit ffmpeg — Castledge inherits this risk entirely |
 
 ### 1.4 Out of scope
 
-- Attacks from the public internet. StreamCast binds to the LAN by default.
+- Attacks from the public internet. Castledge binds to the LAN by default.
   There is no port forwarding, no cloud component, and no inbound path.
 - Physical access to the host.
 - Compromised host OS.
@@ -102,7 +102,7 @@ A TV's UPnP description XML and its SOAP responses are attacker-controlled.
 ### 2.4.1 A note on discovery as an attack surface
 
 Passive NOTIFY listening ([ADR-015](DECISIONS.md#adr-017-discover-by-listening-for-notify-not-only-by-probing))
-means StreamCast accepts unsolicited network input continuously, not just when
+means Castledge accepts unsolicited network input continuously, not just when
 the user asks it to search. Two consequences:
 
 - **Validate before fetching.** A NOTIFY can name any `LOCATION`. Only fetch
@@ -171,13 +171,13 @@ silently dropped.
 
 **Controls:**
 
-- The rules are scoped to the **Private** network profile. StreamCast must
+- The rules are scoped to the **Private** network profile. Castledge must
   detect the current profile and warn if the machine is on Public.
 - Rules must be added for the **specific application**, not opened for all
-  programs. StreamCast prints the exact `New-NetFirewallRule` command; it does
+  programs. Castledge prints the exact `New-NetFirewallRule` command; it does
   not create rules silently.
 - **No administrator rights are required for normal operation.** The rules
-  are a one-time setup step, reported by `streamcast doctor` as a
+  are a one-time setup step, reported by `castledge doctor` as a
   copy-pasteable command. Demanding elevation would be a significant
   adoption barrier for a self-hosted tool.
 - The firewall rule must cover the media server's **actual** port. If the
@@ -186,7 +186,7 @@ silently dropped.
 
 ### 2.8 Windows service account
 
-When StreamCast runs as a Windows Service it executes under a service
+When Castledge runs as a Windows Service it executes under a service
 account with its own network identity.
 
 - **Prefer a local user account over `LocalSystem`.** Some routers and
@@ -203,7 +203,7 @@ A compromised renderer could send hostile responses. The parser hardening in
 §2.4 covers this. Additionally:
 
 - ffmpeg is the highest-risk dependency. It parses attacker-supplied media.
-  StreamCast cannot fix that; it can only keep ffmpeg updated, not pass
+  Castledge cannot fix that; it can only keep ffmpeg updated, not pass
   untrusted files to a shell, and not run with elevated privileges.
 - Subtitle files (`.srt`, `.ass`) are read by ffmpeg's subtitle filter. They
   are user-selected, but a hostile subtitle is still an input. Note that the
@@ -263,7 +263,7 @@ A compromised renderer could send hostile responses. The parser hardening in
 
 Report security issues privately to the maintainers rather than via a public
 issue. Include a description, reproduction steps, and the output of
-`streamcast diagnose` with the relevant device redacted.
+`castledge diagnose` with the relevant device redacted.
 
 A fix will be released as a patch, and the reporter will be credited unless
 they prefer otherwise.

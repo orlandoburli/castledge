@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/streamcast/streamcast/internal/media"
-	"github.com/streamcast/streamcast/internal/protocol/dlna"
+	"github.com/orlandoburli/castledge/internal/media"
+	"github.com/orlandoburli/castledge/internal/protocol/dlna"
 )
 
 // TestRealSubtitleDelivery casts a real movie with a real sidecar subtitle

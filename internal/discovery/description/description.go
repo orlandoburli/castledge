@@ -166,7 +166,7 @@ func Fetch(ctx context.Context, client *http.Client, location string) (*Device, 
 	}
 	// Some renderers are picky about the User-Agent. The SEC_ substring
 	// is what some Samsung firmware looks for.
-	req.Header.Set("User-Agent", "StreamCast/0.1 UPnP/1.0")
+	req.Header.Set("User-Agent", "Castledge/0.1 UPnP/1.0")
 
 	resp, err := client.Do(req)
 	if err != nil {

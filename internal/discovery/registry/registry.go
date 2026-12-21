@@ -10,7 +10,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/streamcast/streamcast/internal/discovery/description"
+	"github.com/orlandoburli/castledge/internal/discovery/description"
 )
 
 // Protocol identifies how a device is driven.

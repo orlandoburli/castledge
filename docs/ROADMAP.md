@@ -1,4 +1,4 @@
-# StreamCast — Roadmap
+# Castledge — Roadmap
 
 Phased plan. Each phase ends with something demonstrable.
 
@@ -56,7 +56,7 @@ and can prove it with tests.
 
 **Exit criteria — status:**
 
-- [x] `streamcast devices` finds a device on the LAN.
+- [x] `castledge devices` finds a device on the LAN.
 - [x] `curl -H "Range: bytes=0-1023" ...` returns `206` with the right `Content-Range`.
 - [x] A `HEAD` request returns the real `Content-Length`, never `0`.
 - [x] Startup fails loudly if the SSDP socket cannot bind.
@@ -66,7 +66,7 @@ and can prove it with tests.
       Samsung Q80 Series (55), `QN55Q80TAGXZD`, Tizen, 4K: cast, pause,
       resume, seek, and stop all confirmed, with the position advancing on
       the device.
-- [ ] `streamcast doctor` identifies a missing firewall rule on a real Windows machine.
+- [ ] `castledge doctor` identifies a missing firewall rule on a real Windows machine.
 - [ ] A 4 GB file is served without exceeding a bounded RSS, measured.
 - [ ] A file locked by another program produces a clear message on Windows.
 - [ ] A **real** Windows host runs the server and is found by a TV. The binary
@@ -118,7 +118,7 @@ response. See [`PHASE1.md`](PHASE1.md).
 - [ ] `capability/negotiate` — the delivery-plan decision table
 - [ ] `capability/profiles` — merging advertised `Sink` with the built-in table
 - [ ] `capability/negotiate` — user overrides from config
-- [ ] CLI: `streamcast diagnose <device>` — full capability report
+- [ ] CLI: `castledge diagnose <device>` — full capability report
 - [ ] Unit + property tests over the codec matrix
 
 **Exit criteria:**
@@ -167,7 +167,7 @@ response. See [`PHASE1.md`](PHASE1.md).
 - [ ] `ui/web` — accessibility: keyboard, focus, contrast, reduced motion
 - [ ] `ui/web` — media browser backed by the configured roots
 - [ ] Config file loading and env overrides
-- [ ] `streamcast` with no arguments starts the service
+- [ ] `castledge` with no arguments starts the service
 
 **Exit criteria:**
 
@@ -201,7 +201,7 @@ response. See [`PHASE1.md`](PHASE1.md).
 ## Phase 7 — Polish and release
 
 - [ ] AirPlay video adapter (optional)
-- [ ] `streamcast serve` — standalone directory serving
+- [ ] `castledge serve` — standalone directory serving
 - [ ] Playlist / queue support
 - [ ] Resume position memory
 - [ ] **Windows Service mode** — install/uninstall/run as a service, start at boot
@@ -312,7 +312,7 @@ response. See [`PHASE1.md`](PHASE1.md).
 - A Samsung TV's source menu lists the library, and browsing into a series
   shows its seasons and episodes.
 - Picking an episode plays it, and the TV can seek.
-- A rescan is reflected without restarting StreamCast.
+- A rescan is reflected without restarting Castledge.
 - The TV's own "information" panel shows the title, duration, and poster.
 
 **Note:** this phase depends on the library index from Phase 8. The DMS can

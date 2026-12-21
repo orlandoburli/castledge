@@ -1,6 +1,6 @@
-# StreamCast — Transcoding & Codec Negotiation
+# Castledge — Transcoding & Codec Negotiation
 
-How StreamCast decides what to serve, and how it converts when it must.
+How Castledge decides what to serve, and how it converts when it must.
 
 ---
 
@@ -332,8 +332,8 @@ open in VLC, or still downloading.
 2. `ffprobe` fails the same way — a probe failure must not be reported as
    "unsupported format".
 3. **Do not hold the source file open for the whole session.** Open, read the
-   range, close. This narrows the window during which StreamCast blocks other
-   software, and means StreamCast is not what prevents the user from deleting
+   range, close. This narrows the window during which Castledge blocks other
+   software, and means Castledge is not what prevents the user from deleting
    the file.
 
 See [`WINDOWS.md` §6](WINDOWS.md#6-file-locking--a-common-windows-failure).
@@ -502,7 +502,7 @@ sha256( source path | size | mtime | target profile hash | action hash )
 | Full video transcode | Yes, but large | Cache with an LRU size cap |
 | Burn-in | Yes | Expensive; cache it |
 
-**Cache directory:** `~/.cache/streamcast` (configurable).
+**Cache directory:** `~/.cache/castledge` (configurable).
 **Default cap:** 20 GB. Evict by least-recently-used.
 **Display:** the UI shows "cached" vs "transcoding (3:12 remaining)".
 

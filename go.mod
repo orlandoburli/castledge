@@ -1,4 +1,4 @@
-module github.com/streamcast/streamcast
+module github.com/orlandoburli/castledge
 
 go 1.26.0
 

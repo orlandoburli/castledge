@@ -6,7 +6,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/streamcast/streamcast/internal/subtitle"
+	"github.com/orlandoburli/castledge/internal/subtitle"
 )
 
 // SubtitleSource serves a subtitle file as UTF-8.

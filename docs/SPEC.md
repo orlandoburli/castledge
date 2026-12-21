@@ -1,4 +1,4 @@
-# StreamCast — Product Specification
+# Castledge — Product Specification
 
 **Version:** 0.1 (draft)
 **Status:** For review
@@ -23,7 +23,7 @@ Today's options all leave a gap:
 | CLI tools (`castig`, `dapple`, `go2tv`) | Do the job, but the UX is a terminal; some are single-purpose, some are unmaintained, few have a browsable library. |
 | Desktop cast apps (`nullPlayer`) | Tied to a specific media player with its own GPL/licensing baggage. |
 
-**StreamCast** is a focused sender: discover renderers on the LAN, serve local
+**Castledge** is a focused sender: discover renderers on the LAN, serve local
 files over HTTP with correct range semantics, hand the URL to the TV via a
 standard protocol, and expose playback control. When a file uses a codec the
 target TV cannot decode, transcode it on the fly — and only then.
@@ -47,7 +47,7 @@ happened and why. Where a capability is genuinely ambiguous — DTS on LG, for
 example — assume the conservative answer and say so.
 
 ### G4 — A library you can actually browse
-The user has a folder of files with no useful names. StreamCast turns it into
+The user has a folder of files with no useful names. Castledge turns it into
 a poster grid with descriptions, genres, ratings, and IMDb links — matched via
 TMDB and TVmaze — and lets them organise it into collections. This is what
 makes the app pleasant to use daily; a file browser is not.
@@ -83,7 +83,7 @@ for selecting a subtitle track, each vendor has its own non-standard
 extension, and several device generations cannot display sidecar files at
 all.
 
-StreamCast's job is to **work out, per device and per protocol, the delivery
+Castledge's job is to **work out, per device and per protocol, the delivery
 method that will actually display** — and to fall back to one that always
 does. The order is: native track (Cast) → sidecar with the right headers →
 remux with the subtitle embedded → burn-in. The user is told which one is
@@ -93,7 +93,7 @@ See [`SUBTITLES.md`](SUBTITLES.md).
 
 ### G9 — A defensible position in the ecosystem
 Capable tools already exist — most notably `go2tv` (MIT), `anycast` (MIT), and
-`dapple` (MIT). StreamCast's position is the intersection that is currently
+`dapple` (MIT). Castledge's position is the intersection that is currently
 empty: **permissively licensed, macOS-native, video-file-first, DLNA-first,
 with tested Samsung and LG support.** See [`LANDSCAPE.md`](LANDSCAPE.md).
 
@@ -110,11 +110,11 @@ so scope creep can be rejected with a citation.
 | Subtitle downloading and matching | A real feature, but a separate subsystem: accounts, API keys, matching, legal grey areas. Local sidecar and embedded subtitles are fully supported. |
 | Screen mirroring (Miracast/WFD, screen capture, live desktop) | Different product. Live streaming of a display is a separate technical domain from sending a file. |
 | Live camera / webcam streaming to TV | Same reason. |
-| DRM playback (Widevine, PlayReady) | Out of scope and legally fraught. StreamCast plays files the user already has. |
+| DRM playback (Widevine, PlayReady) | Out of scope and legally fraught. Castledge plays files the user already has. |
 | Transcoding DRM content | Not applicable. |
 | DRM/encrypted local media | Not applicable. |
 | Streaming from the internet (YouTube, Netflix, live HLS) as a first-class feature | A separate domain (stream extraction, DRM, legal grey areas). Casting a plain `http(s)://` URL to a device is in scope and cheap; extracting streams from sites is not. |
-| Native TV-side receiver app (Tizen app, webOS app) | StreamCast is a sender. TV-side apps are what we're avoiding. |
+| Native TV-side receiver app (Tizen app, webOS app) | Castledge is a sender. TV-side apps are what we're avoiding. |
 | AirPlay *audio* / RAOP | Audio-only AirPlay is a different protocol stack with pairing/crypto. Video-over-AirPlay is a much narrower surface. |
 | Multi-room synchronized playback | Requires precise clock sync across renderers — a research-grade problem. |
 | Account-based remote access over the internet | Security surface is enormous. LAN only for v1. |
@@ -140,18 +140,18 @@ Wants to cast from a laptop in the same room. Uses the web UI.
 ### J1 — Browse the library and cast to a TV (the 90% path)
 
 ```
-1. User runs:  streamcast
-2. StreamCast starts, scans the configured media roots, and opens the
+1. User runs:  castledge
+2. Castledge starts, scans the configured media roots, and opens the
    library: a poster grid of movies and series, with artwork, descriptions,
    genres, and IMDb links.
-3. StreamCast discovers renderers on the LAN and lists them.
+3. Castledge discovers renderers on the LAN and lists them.
 4. User picks an item (click a poster, or drag one onto a device).
-5. StreamCast probes the file, asks the TV what it accepts, and decides:
+5. Castledge probes the file, asks the TV what it accepts, and decides:
        direct play  (copy bytes, TV decodes)
    or   transcode   (ffmpeg converts to something the TV accepts)
-6. StreamCast serves the file over HTTP on the LAN and tells the TV the URL.
-7. TV plays. StreamCast shows the seek bar and transport controls.
-8. User pauses, seeks, or stops. StreamCast relays it to the TV.
+6. Castledge serves the file over HTTP on the LAN and tells the TV the URL.
+7. TV plays. Castledge shows the seek bar and transport controls.
+8. User pauses, seeks, or stops. Castledge relays it to the TV.
 9. Watch state and the resume position are remembered.
 ```
 
@@ -163,7 +163,7 @@ from TMDB and TVmaze.
 ### J1b — Cast a single file directly (the quick path)
 
 ```
-streamcast cast "D:\Movies\Arrival (2016).mkv" --device "Living Room"
+castledge cast "D:\Movies\Arrival (2016).mkv" --device "Living Room"
 ```
 
 The library is the default experience, but a direct path is a first-class
@@ -173,8 +173,8 @@ alternative for someone who already knows what they want.
 
 ```
 User picks film.mkv with DTS-HD audio on a Samsung TV.
-StreamCast reports: "This TV cannot decode DTS-HD. Transcoding audio to AC-3."
-User confirms. StreamCast transcodes on the fly (NVENC/QSV/AMF or
+Castledge reports: "This TV cannot decode DTS-HD. Transcoding audio to AC-3."
+User confirms. Castledge transcodes on the fly (NVENC/QSV/AMF or
 VideoToolbox for video if needed, native AAC/AC-3 for audio) and casts.
 Video passes through untouched if the TV accepts the video codec.
 ```
@@ -183,19 +183,19 @@ Video passes through untouched if the TV accepts the video codec.
 during. No silent failure.
 
 > The same applies to LG. DTS support there is per-model-year — absent on all
-> 2020 models, restored on some 2023+ — so StreamCast assumes it is absent
+> 2020 models, restored on some 2023+ — so Castledge assumes it is absent
 > unless the device proves otherwise.
 
 ### J3 — Control playback
 
 ```
-User presses space → pause. StreamCast sends SOAP Pause to AVTransport.
-User drags the seek bar → StreamCast sends Seek with a time or byte range.
-User stops → StreamCast sends Stop and tears down the server session.
+User presses space → pause. Castledge sends SOAP Pause to AVTransport.
+User drags the seek bar → Castledge sends Seek with a time or byte range.
+User stops → Castledge sends Stop and tears down the server session.
 ```
 
 **Acceptance:** TV state follows the remote within ~500 ms. If the TV's own
-remote is used instead, StreamCast's UI reflects the change (polling +
+remote is used instead, Castledge's UI reflects the change (polling +
 GENA events where supported).
 
 ### J4 — Organise the catalog
@@ -234,16 +234,16 @@ User stops a film halfway. Later, the "Continue watching" row shows it with
 a progress bar. Clicking it resumes from that position.
 ```
 
-**Acceptance:** the resume position survives a restart of StreamCast. Marking
+**Acceptance:** the resume position survives a restart of Castledge. Marking
 an item watched is possible and reversible.
 
 ### J7 — Script it
 
 ```
-streamcast devices --json
-streamcast cast film.mkv --device "Living Room TV" --json
-streamcast status --device "Living Room TV"
-streamcast pause / play / seek 90 / stop
+castledge devices --json
+castledge cast film.mkv --device "Living Room TV" --json
+castledge status --device "Living Room TV"
+castledge pause / play / seek 90 / stop
 ```
 
 **Acceptance:** every CLI verb has a `--json` mode with a stable schema.
@@ -335,7 +335,7 @@ See [`SUBTITLES.md`](SUBTITLES.md) for the full design.
 | FR-SUB-17 | **Must** let the user change the subtitle track during playback. On Cast this is instant; on DLNA it restarts playback at the current position. |
 | FR-SUB-18 | Must | support image-based subtitles (PGS, VobSub) via burn-in, since they cannot be muxed as text. |
 | FR-SUB-19 | Could | download subtitles from an online provider. Deferred; the schema is ready. |
-| FR-SUB-20 | **Must** offer a **styled overlay** mode: StreamCast composites the subtitle layer into a live video stream using the user's font, size, and colour settings, because a DLNA renderer draws subtitles with its own styling and offers no protocol-level control over it. |
+| FR-SUB-20 | **Must** offer a **styled overlay** mode: Castledge composites the subtitle layer into a live video stream using the user's font, size, and colour settings, because a DLNA renderer draws subtitles with its own styling and offers no protocol-level control over it. |
 | FR-SUB-21 | **Must** default to native rendering (fast, no re-encode) and treat styled overlay as an explicit opt-in, stating its cost before the cast starts. |
 | FR-SUB-22 | **Must** carry the style settings in the cast request, not as a global preference, so different casts can be styled differently. |
 | FR-SUB-23 | **Must** apply the style as libass `force_style` overrides, with colours stored as `0xAARRGGBB`. |
@@ -396,7 +396,7 @@ See [`SUBTITLES.md`](SUBTITLES.md) for the full design.
 ### 6.5a Media Server (DMS) — FR-DMS
 
 The user browses the catalogue **from the TV**. See
-[ADR-027](DECISIONS.md#adr-027-streamcast-is-a-media-server-dms-as-well-as-a-media-renderer-client).
+[ADR-027](DECISIONS.md#adr-027-castledge-is-a-media-server-dms-as-well-as-a-media-renderer-client).
 
 | ID | Requirement |
 |---|---|
@@ -407,7 +407,7 @@ The user browses the catalogue **from the TV**. See
 | FR-DMS-5 | **Must** resolve a browsed item to a playable media URL served by the same media server the renderer client uses. |
 | FR-DMS-6 | **Must** expose artwork so the TV renders poster art in its own menu. |
 | FR-DMS-7 | **Must** support `Browse` metadata filtering and sorting, so the TV's A–Z menus work. |
-| FR-DMS-8 | **Must** publish `ContentDirectory` change notifications, so a rescan is reflected without restarting StreamCast. |
+| FR-DMS-8 | **Must** publish `ContentDirectory` change notifications, so a rescan is reflected without restarting Castledge. |
 | FR-DMS-9 | **Must** publish a root device description and the SCPDs the services need. |
 | FR-DMS-10 | Must | allow the catalogue published to the TV to be restricted independently of the admin UI. |
 
@@ -423,7 +423,7 @@ See [`LIBRARY.md`](LIBRARY.md) for the full design.
 | FR-LIB-4 | **Must** support incremental rescans: an unchanged file (same size and mtime) is not re-probed. |
 | FR-LIB-5 | **Must** fetch metadata from **TMDB** (movies, series, seasons, episodes, people) and **TVmaze** (series, episodes, cast, images), with the provider configurable per media type. |
 | FR-LIB-6 | **Must** work with **no TMDB API key**: TV still matches via TVmaze, and movies fall back to filename-derived metadata. The app must never refuse to start. |
-| FR-LIB-7 | **Must** store the user's TMDB key locally and never transmit it anywhere except TMDB. StreamCast must not ship a shared key. |
+| FR-LIB-7 | **Must** store the user's TMDB key locally and never transmit it anywhere except TMDB. Castledge must not ship a shared key. |
 | FR-LIB-8 | **Must** match files to entries by cleaning the filename and scoring candidates, using the year as the primary disambiguator. |
 | FR-LIB-9 | **Must** let the user **change a match manually**, and the manual choice must override the automatic one permanently. |
 | FR-LIB-10 | **Must** fetch, cache, and serve artwork locally (posters, fanart, episode stills), with a bounded cache and a generated placeholder for missing images. |
@@ -447,14 +447,14 @@ See [`LIBRARY.md`](LIBRARY.md) for the full design.
 | ID | Requirement |
 |---|---|
 | FR-CFG-1 | **Must** read configuration from a file (YAML or TOML) and from environment variables. |
-| FR-CFG-2 | **Must** provide sensible defaults so that `streamcast` with no configuration does something useful immediately. |
+| FR-CFG-2 | **Must** provide sensible defaults so that `castledge` with no configuration does something useful immediately. |
 | FR-CFG-3 | **Must** run on **Windows** (the primary target), macOS, and Linux. Windows is a first-class target, not a port — see [`WINDOWS.md`](WINDOWS.md) and [ADR-020](DECISIONS.md#adr-020-windows-is-the-primary-platform-not-just-a-port). |
 | FR-CFG-4 | **Must** require only `ffmpeg`/`ffprobe` as an external runtime dependency (installed separately, detected at startup, with a clear error if missing). |
 | FR-CFG-5 | **Must** ship as a single static binary per platform (Go and Rust both allow this). |
 | FR-CFG-6 | Should | detect the LAN IP and offer a `--host` override for multi-homed machines. |
 | FR-CFG-7 | Should | support a `--port` for the media server and web UI. On Windows this must default to a **fixed, documented port** so the firewall rule can be written once. |
 | FR-CFG-8 | Could | install as a system service / launch agent. On Windows this means a Windows Service that starts at boot. |
-| FR-CFG-9 | **Must** provide a `streamcast doctor` command that preflights the environment — ffmpeg, encoders, network profile, SSDP service conflict, firewall rule, and LAN reachability — and prints copy-pasteable fixes. |
+| FR-CFG-9 | **Must** provide a `castledge doctor` command that preflights the environment — ffmpeg, encoders, network profile, SSDP service conflict, firewall rule, and LAN reachability — and prints copy-pasteable fixes. |
 | FR-CFG-10 | **Must** handle Windows paths correctly: drive letters, UNC paths (`\\NAS\share`), reserved device names, long paths, and case-insensitivity. |
 | FR-CFG-11 | **Must** report a Windows file-sharing violation (a file open in another program) as a distinct, actionable error rather than a generic I/O failure. |
 | FR-CFG-12 | **Must** require **no administrator privileges** for normal operation. Firewall and service setup are one-time steps the doctor reports, not steps the app performs silently. |
@@ -517,7 +517,7 @@ capability matrices.
 
 **A note on the sender's own network:** Samsung TVs reject connections from
 other subnets and VLANs entirely, and this is not fixable by relaying SSDP.
-StreamCast and the TV must be on the same subnet. This is normal for a home
+Castledge and the TV must be on the same subnet. This is normal for a home
 network but worth documenting.
 
 ## 9. Success criteria

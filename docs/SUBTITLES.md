@@ -1,6 +1,6 @@
-# StreamCast — Subtitles
+# Castledge — Subtitles
 
-How StreamCast finds, converts, delivers, and renders subtitles.
+How Castledge finds, converts, delivers, and renders subtitles.
 
 ---
 
@@ -39,13 +39,13 @@ extensive styling options (font scale, outline, blur, margin, colour) apply
 only to subtitles *it* renders while transcoding — they have no effect on
 subtitles a renderer draws.
 
-So there are two answers, and StreamCast offers both:
+So there are two answers, and Castledge offers both:
 
 **Default: native rendering.** The subtitle goes to the TV and the TV draws
 it. Fast, no re-encode, instant start, works everywhere. The styling is
 whatever the TV provides.
 
-**On request: the styled overlay.** StreamCast composites the subtitle layer
+**On request: the styled overlay.** Castledge composites the subtitle layer
 into the video itself, live, using the user's style settings, and serves the
 result as an ordinary video stream. The TV plays a plain video and has no
 idea the subtitles are there.
@@ -273,7 +273,7 @@ This last one is why Jellyfin's device profiles include:
 <HttpHeaderInfo name="User-Agent" value="SEC_" match="Substring" />
 ```
 
-**Practical consequence:** StreamCast should send a User-Agent containing
+**Practical consequence:** Castledge should send a User-Agent containing
 `SEC_` on subtitle requests. It is a compatibility measure for a specific
 vendor, and it must be documented as such — see [ADR-026](DECISIONS.md#adr-026-subtitle-delivery-is-vendor-specific-by-nature).
 
@@ -324,7 +324,7 @@ The subtitle is a **separate track** in the `LOAD` payload:
 {
   "type": "LOAD",
   "requestId": 2,
-  "sessionId": "streamcast-abc123",
+  "sessionId": "castledge-abc123",
   "source": {
     "type": "url",
     "url": "http://192.168.1.10:PORT/m/tok/res",
@@ -360,7 +360,7 @@ The subtitle is a **separate track** in the `LOAD` payload:
 | Changing tracks later | `EDIT_TRACKS_INFO` with the new `activeTrackIds`. |
 
 **Cast's track controls are a genuine advantage:** the user can switch
-subtitle languages and turn subtitles on and off from the StreamCast UI, and
+subtitle languages and turn subtitles on and off from the Castledge UI, and
 the change is instant — no re-render, no re-encode.
 
 ### 3.8 AirPlay
@@ -477,11 +477,11 @@ single-quoted filter argument — which is horrible and easy to get wrong.
 On Windows, use a short, simple, ASCII-only working path:
 
 ```
-C:\Users\<user>\AppData\Local\Temp\streamcast\sub.srt
+C:\Users\<user>\AppData\Local\Temp\castledge\sub.srt
 ```
 
 and reference that. This removes the escaping problem entirely and is what
-StreamCast should do.
+Castledge should do.
 
 **The same applies to the comma in `force_style` values** — the whole
 `force_style` block must be wrapped so its commas are not treated as filter
@@ -499,7 +499,7 @@ The `subtitles` filter uses **libass**, which needs a font.
 
 **A missing font is a common failure** and the log message is unhelpful —
 libass often reports "fontconfig error" but continues with a substituted font.
-StreamCast must:
+Castledge must:
 
 - Verify a usable font exists before starting a burn-in.
 - Ship a known-good fallback font? No — licensing. Instead, verify that the
@@ -754,7 +754,7 @@ Subtitles
   Offset:   [ 0.0 s ]  ◀───●──────▶
 ```
 
-**When the user changes the subtitle track mid-playback**, StreamCast
+**When the user changes the subtitle track mid-playback**, Castledge
 re-issues `SetAVTransportURI` with the new subtitle. On Cast this is
 instant (`EDIT_TRACKS_INFO`); on DLNA it restarts playback at the current
 position.
@@ -796,7 +796,7 @@ Accept-Ranges: bytes
 Access-Control-Allow-Origin: *
 ```
 
-**Request header:** send `User-Agent: StreamCast/0.1.0 (SEC_)` on subtitle
+**Request header:** send `User-Agent: Castledge/0.1.0 (SEC_)` on subtitle
 requests — the `SEC_` substring is what some Samsung renderers look for.
 
 **The response must have a definite `Content-Length`** — never chunked. Some
@@ -902,10 +902,10 @@ POST /api/v1/session/subtitle
 ### 9.5 CLI
 
 ```console
-$ streamcast cast movie.mkv --device "Living Room" --subtitle en
-$ streamcast cast movie.mkv --device "Living Room" --subtitle burn:en
-$ streamcast cast movie.mkv --device "Living Room" --subtitle-offset 1.5
-$ streamcast subtitles movie.mkv
+$ castledge cast movie.mkv --device "Living Room" --subtitle en
+$ castledge cast movie.mkv --device "Living Room" --subtitle burn:en
+$ castledge cast movie.mkv --device "Living Room" --subtitle-offset 1.5
+$ castledge subtitles movie.mkv
 ```
 
 ---

@@ -1,6 +1,6 @@
-# StreamCast — Library & Metadata
+# Castledge — Library & Metadata
 
-How StreamCast turns a folder of files into a browsable, searchable catalog
+How Castledge turns a folder of files into a browsable, searchable catalog
 with artwork, descriptions, and IMDb links.
 
 ---
@@ -21,7 +21,7 @@ artwork, and the catalog data model.
 | Watched state, resume positions | Multi-user accounts with separate libraries |
 | Search, filter, sort | Recommendations, "similar titles" |
 
-**This does not change what StreamCast is.** It remains a *sender* that plays
+**This does not change what Castledge is.** It remains a *sender* that plays
 local files on a TV. The library layer makes it easy to *find* the file to
 send. See [ADR-022](DECISIONS.md#adr-022-a-library-manager-is-now-in-scope).
 
@@ -49,7 +49,7 @@ the user to act.
 - **The key is optional.** Without it: TV shows still resolve via TVmaze, and
   movies fall back to filename-derived metadata only. The app must not refuse
   to start.
-- **The user supplies their own key.** StreamCast does not ship a shared key.
+- **The user supplies their own key.** Castledge does not ship a shared key.
   A shared key in an open-source project gets rate-limited by everyone and
   revoked by TMDB.
 - **The key is stored locally**, in the config file or the OS keychain, and
@@ -717,7 +717,7 @@ The web UI gains a **Library** view alongside Devices and Player.
 
 ```
 ┌──────────────────────────────────────────────────────────────────────┐
-│  StreamCast                                    ● 2 devices   [⬚]     │
+│  Castledge                                    ● 2 devices   [⬚]     │
 ├──────────────────────────────────────────────────────────────────────┤
 │  [ Devices ]  [ Library ]  [ Player ]                                │
 ├──────────────────────────────────────────────────────────────────────┤
@@ -796,7 +796,7 @@ Scanning and matching run in background workers; the API stays fast.
 |---|---|
 | TMDB | The logo and the notice *"This product uses the TMDB API but is not endorsed or certified by TMDB."* must be displayed prominently. |
 | TVmaze | The notice *"This product uses the TVmaze API but is not endorsed or certified by TVmaze."* |
-| Artwork | The images belong to TMDB/TVmaze and their respective rights holders. They are cached locally for personal use; they are not redistributed by StreamCast. |
+| Artwork | The images belong to TMDB/TVmaze and their respective rights holders. They are cached locally for personal use; they are not redistributed by Castledge. |
 
 The notices are **not** hidden behind an "about" dialog — they appear in the
 library footer where the artwork is displayed, as required.

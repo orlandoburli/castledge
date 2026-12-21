@@ -52,8 +52,8 @@ jobs:
 
       - name: Build for Windows
         run: |
-          GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "-s -w" -o dist/streamcast.exe ./cmd/streamcast
-          GOOS=windows GOARCH=arm64 go build -trimpath -ldflags "-s -w" -o dist/streamcast-arm64.exe ./cmd/streamcast
+          GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "-s -w" -o dist/castledge.exe ./cmd/castledge
+          GOOS=windows GOARCH=arm64 go build -trimpath -ldflags "-s -w" -o dist/castledge-arm64.exe ./cmd/castledge
 
       - name: Vet for Windows
         run: |
@@ -62,6 +62,6 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: streamcast-windows
+          name: castledge-windows
           path: dist/
           retention-days: 14

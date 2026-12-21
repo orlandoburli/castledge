@@ -133,7 +133,7 @@ func NewClient(avTransportControl, renderingControl, connectionManager, eventSub
 		ConnectionManagerURL: connectionManager,
 		EventSubURL:          eventSub,
 		HTTP:                 &http.Client{Timeout: 10 * time.Second},
-		UserAgent:            "StreamCast/0.1 UPnP/1.0 SEC_",
+		UserAgent:            "Castledge/0.1 UPnP/1.0 SEC_",
 	}
 }
 

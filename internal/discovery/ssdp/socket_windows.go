@@ -15,7 +15,7 @@ import (
 //
 // This matters on Windows specifically because the OS ships an SSDP
 // Discovery Service that binds UDP 1900 and drains the NOTIFY messages that
-// Samsung TVs depend on. Setting SO_REUSEADDR lets StreamCast's own socket
+// Samsung TVs depend on. Setting SO_REUSEADDR lets Castledge's own socket
 // receive them too.
 //
 // The options must be set before bind, which the platforms require, so this

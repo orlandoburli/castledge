@@ -27,7 +27,7 @@ A sender that handles all of that handles LG and everything else.
 | 4 | Device registry with stable identity | `internal/discovery/registry` |
 | 5 | Media server: sessions, opaque IDs, Range, DLNA headers | `internal/media` |
 | 6 | DLNA control point: SOAP, DIDL-Lite, Stop-before-Set, prompt wait | `internal/protocol/dlna` |
-| 7 | CLI: `devices`, `cast`, `status`, `pause`, `stop`, `seek` | `cmd/streamcast` |
+| 7 | CLI: `devices`, `cast`, `status`, `pause`, `stop`, `seek` | `cmd/castledge` |
 
 ## Emulator design
 
@@ -65,8 +65,8 @@ hardware.
 
 ## Definition of done
 
-- `streamcast devices` finds a TV (real or emulated).
-- `streamcast cast file.mkv --device "Living Room"` makes the TV play it.
+- `castledge devices` finds a TV (real or emulated).
+- `castledge cast file.mkv --device "Living Room"` makes the TV play it.
 - The seek bar works — the TV issues Range requests and gets 206s.
 - Pause, resume, stop, and seek work.
 - A TV that was stopped with its own remote still accepts a new cast.

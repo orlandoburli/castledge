@@ -11,7 +11,7 @@ import (
 // subtitle endpoint. A fixed body keeps the Content-Length deterministic,
 // which is the point: subtitle responses must be definite-length and never
 // chunked (docs/SUBTITLES.md §3.4).
-const emulatorSubtitle = "1\n00:00:01,000 --> 00:00:02,000\nStreamCast emulator subtitle\n\n" +
+const emulatorSubtitle = "1\n00:00:01,000 --> 00:00:02,000\nCastledge emulator subtitle\n\n" +
 	"2\n00:00:03,000 --> 00:00:04,000\nServed only to a SEC_ User-Agent.\n\n"
 
 // RegisterSubtitleURL registers a subtitle URL the emulator treats as a

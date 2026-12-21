@@ -10,9 +10,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/streamcast/streamcast/internal/app"
-	"github.com/streamcast/streamcast/internal/config"
-	"github.com/streamcast/streamcast/internal/testsim"
+	"github.com/orlandoburli/castledge/internal/app"
+	"github.com/orlandoburli/castledge/internal/config"
+	"github.com/orlandoburli/castledge/internal/testsim"
 )
 
 // These tests drive the whole application: discovery, the media server, and

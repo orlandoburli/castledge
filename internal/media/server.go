@@ -133,7 +133,7 @@ func (s *Server) serveResource(w http.ResponseWriter, r *http.Request, resource 
 	for k, v := range resource.ExtraHeaders {
 		header[k] = []string{v}
 	}
-	header.Set("Server", "StreamCast")
+	header.Set("Server", "Castledge")
 
 	if !src.AcceptRanges() {
 		// A live transcode has no known length and no seekability. Say so

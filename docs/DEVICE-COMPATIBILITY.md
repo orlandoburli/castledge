@@ -1,4 +1,4 @@
-# StreamCast — Device Compatibility
+# Castledge — Device Compatibility
 
 What Samsung and LG TVs can actually decode, and the quirks that break casting.
 
@@ -39,7 +39,7 @@ disable DirectPlay of DTS for 2020 models in the next release as it's no
 longer supported by LG."* LG's own developer documentation lists DTS with the
 footnote *"some models may not support"*.
 
-**Therefore StreamCast must treat DTS as unsupported by default on both
+**Therefore Castledge must treat DTS as unsupported by default on both
 brands** and transcode DTS → AC-3 unless it has positive per-device
 evidence. See §3.3.
 
@@ -103,7 +103,7 @@ MP3, MPEG-H, AC-4, Opus, G.711
 | `26TV_BASIC1` | 4K30, 50 Mbps cap, AV1 and VP9 listed but bitrate-capped |
 | `26TV_BASIC2` | 4K60, 100 Mbps cap, AV1 |
 
-**Practical implication:** the *tier* matters more than the year. StreamCast
+**Practical implication:** the *tier* matters more than the year. Castledge
 cannot detect the tier from the UPnP description, so the capability table is
 conservative: assume the baseline 4K/60 Mbps ceiling and only relax it when the
 device explicitly advertises more.
@@ -166,7 +166,7 @@ Samsung-specific HTTP/WebSocket API:
 
 The widely used Python library is
 [`xchwarze/samsung-tv-ws-api`](https://github.com/xchwarze/samsung-tv-ws-api)
-(**LGPL-3.0**). If StreamCast implements this, it must be an optional,
+(**LGPL-3.0**). If Castledge implements this, it must be an optional,
 separately-importable adapter to avoid a licence obligation on the MIT core.
 **Recommended: out of scope for v1.** Tizen TVs from 2015 cover the realistic
 installed base.
@@ -260,7 +260,7 @@ tempting simplification — *"LG supports DTS, Samsung doesn't"* — is **false*
 **Practical symptom on a 2020 LG CX:** the TV shows *"Audio is not supported"*
 and plays the video silently, or the file is refused outright.
 
-**The correct model for StreamCast:**
+**The correct model for Castledge:**
 
 | Vendor | DTS policy |
 |---|---|

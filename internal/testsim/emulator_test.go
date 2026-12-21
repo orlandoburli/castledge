@@ -584,8 +584,8 @@ func TestNotifyOnRequestAndOnStop(t *testing.T) {
 // 1900 and answering a unicast M-SEARCH there.
 //
 // It skips when the port cannot be bound, or when another process on the host
-// swallows the unicast datagram — the situation StreamCast reports through
-// `streamcast doctor` (docs/PROTOCOLS.md §2.1.1).
+// swallows the unicast datagram — the situation Castledge reports through
+// `castledge doctor` (docs/PROTOCOLS.md §2.1.1).
 func TestDefaultSSDPPortAnswers(t *testing.T) {
 	sink := newUDPSink(t)
 	cfg := DefaultConfig()
@@ -1090,7 +1090,7 @@ func TestSubtitleRequiresSECUserAgent(t *testing.T) {
 	if status != http.StatusOK {
 		t.Fatalf("subtitle with a SEC_ User-Agent returned %d, want 200", status)
 	}
-	if !strings.Contains(body, "StreamCast emulator subtitle") {
+	if !strings.Contains(body, "Castledge emulator subtitle") {
 		t.Errorf("subtitle body = %q, want the emulator's canned SRT", body)
 	}
 }
@@ -1103,7 +1103,7 @@ func TestRegisteredSubtitleURLIsGated(t *testing.T) {
 
 	url := "http://" + e.Address() + "/m/tok/sidecar.srt"
 
-	if status, _ := httpGet(t, url, "StreamCast/1.0"); status != http.StatusForbidden {
+	if status, _ := httpGet(t, url, "Castledge/1.0"); status != http.StatusForbidden {
 		t.Fatalf("registered subtitle without SEC_ returned %d, want 403", status)
 	}
 	if status, _ := httpGet(t, url, "SEC_HHP_[TV] Living Room/1.0"); status != http.StatusOK {

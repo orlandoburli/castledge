@@ -1,6 +1,6 @@
-# StreamCast — Protocol Reference
+# Castledge — Protocol Reference
 
-Technical notes on the wire formats StreamCast implements. Written from the
+Technical notes on the wire formats Castledge implements. Written from the
 protocol specifications and observed device behaviour.
 
 ---
@@ -11,7 +11,7 @@ Every protocol here shares one property:
 
 > The renderer is told a **URL**. It then fetches the bytes itself.
 
-There is no push path. StreamCast must therefore always be running and
+There is no push path. Castledge must therefore always be running and
 reachable from the TV's network when playback is active. This drives three
 consequences:
 
@@ -90,7 +90,7 @@ OpenHAB's Samsung binding carries the same warning, and notes that routers
 and switches "will eventually start filtering out multicast traffic, leading
 to unreliable behaviour".
 
-**Consequence for StreamCast:** passive NOTIFY listening is **not** an
+**Consequence for Castledge:** passive NOTIFY listening is **not** an
 optimisation — it is the primary discovery mechanism for Samsung. M-SEARCH
 must still be sent (it works for LG and other brands), but a discovery cycle
 that only probes will find no Samsung TVs.
@@ -123,7 +123,7 @@ UDP 1900 and **drains** the NOTIFY messages:
 > — [`pkapteijn/samsungtv-rc`](https://github.com/pkapteijn/samsungtv-rc)
 
 Since NOTIFY is the primary discovery path for Samsung, this service must be
-detected and reported. StreamCast checks at startup whether UDP 1900 is held
+detected and reported. Castledge checks at startup whether UDP 1900 is held
 by another process and, if so, prints the exact remediation:
 
 ```powershell
@@ -132,7 +132,7 @@ Set-Service -Name SSDPDiscovery -StartupType Manual
 ```
 
 It must **not** require administrator rights for normal operation — this is a
-one-time setup step reported by `streamcast doctor`.
+one-time setup step reported by `castledge doctor`.
 
 **Linux.** Only one socket per (group, port) receives each datagram, so a
 second listener needs `SO_REUSEPORT`. **macOS** likewise.
@@ -252,7 +252,7 @@ SOAPAction: "urn:schemas-upnp-org:service:AVTransport:1#SetAVTransportURI"
 </s:Envelope>
 ```
 
-**Actions StreamCast uses:**
+**Actions Castledge uses:**
 
 | Action | Arguments | Notes |
 |---|---|---|
@@ -488,7 +488,7 @@ prompts, and they gate different things:
 | "Allow this device to connect?" | The **remote-control** WebSocket, not DLNA | 8001 (HTTP), 8002 (WSS) |
 | "A new device has been detected…" (during a push) | **DLNA playback** | — |
 
-Only the second concerns StreamCast. The remote-control prompt belongs to the
+Only the second concerns Castledge. The remote-control prompt belongs to the
 optional Samsung remote adapter, not the DLNA sender.
 
 **Protocol-level behaviour — there is no pairing step.** UPnP AV has no
@@ -523,7 +523,7 @@ TV discards the command, and the SOAP traffic makes the pairing worse.
 request (HEAD or GET) against the media URL, it has accepted. If no request
 arrives within N seconds while the transport is stuck, the prompt is almost
 certainly on screen. This is strictly better than SOAP polling because it is
-unambiguous — and StreamCast already owns the media server, so it costs
+unambiguous — and Castledge already owns the media server, so it costs
 nothing to watch.
 
 **User-facing behaviour:**
@@ -606,7 +606,7 @@ serialized `CastMessage` protobuf:
   "type": "LAUNCH",
   "requestId": 1,
   "appId": "CC1AD845",
-  "sessionId": "streamcast-<sessionToken>"
+  "sessionId": "castledge-<sessionToken>"
 }
 ```
 
@@ -616,7 +616,7 @@ serialized `CastMessage` protobuf:
 {
   "type": "LOAD",
   "requestId": 2,
-  "sessionId": "streamcast-<sessionToken>",
+  "sessionId": "castledge-<sessionToken>",
   "source": {
     "type": "url",
     "url": "http://192.168.1.10:PORT/session/file",

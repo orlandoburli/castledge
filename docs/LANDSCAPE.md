@@ -1,7 +1,7 @@
-# StreamCast — Landscape & Differentiation
+# Castledge — Landscape & Differentiation
 
 What already exists, what it does well, what it leaves open, and where
-StreamCast's position is defensible.
+Castledge's position is defensible.
 
 All licences verified against the GitHub REST API
 (`/repos/{owner}/{repo}` → `license.spdx_id`) unless noted. Languages and
@@ -16,7 +16,7 @@ Mac-native sender with tested Samsung and LG support**.
 
 The closest candidates:
 
-| Project | Licence | Language | What it is | Why it is not StreamCast |
+| Project | Licence | Language | What it is | Why it is not Castledge |
 |---|---|---|---|---|
 | [`anycast`](https://github.com/nmbrthirteen/anycast) | MIT | Swift | macOS app, DLNA + mirroring | **26 commits.** Requires macOS 26 + Apple silicon, not notarised, and is *"tested on a Hisense TV with AnyView Cast"* — no Samsung or LG validation. No Chromecast, no AirPlay, no subtitles strategy, no prompt handling. |
 | [`go2tv`](https://github.com/alexballas/go2tv) | MIT | Go | The feature benchmark: DLNA + Cast, three UIs, playlists, subtitles, burn-in | Not macOS-native (Go + Fyne). Its Chromecast path depends on a **closed hosted receiver** at `cast-receiver.go2tv.app` that is not in the repo — a supply-chain and offline-story problem. No AirPlay, no vendor quirk handling, ignores IPv6 description URLs. |
@@ -46,7 +46,7 @@ video-file-first, DLNA-first tool with tested Samsung + LG support.
 | nullplayer | Swift | **GPL-3.0** | ✅ | ✅ | ✅ | — | — | — | ✅ | partial |
 | fluxcast | Python | GPL-3.0 | fallback | exp | — | ✅ | — | — | tray | ✅ |
 | vuio | Rust | MIT/Apache | server | ✅ | ✅ | — | — | — | web | remux |
-| **StreamCast** | **TBD** | **MIT** | **✅** | **✅** | **✅** | — | — | — | **✅** | **✅** |
+| **Castledge** | **TBD** | **MIT** | **✅** | **✅** | **✅** | — | — | — | **✅** | **✅** |
 
 ---
 
@@ -67,12 +67,12 @@ This matters for what we may read, copy, or link.
 | Universal Media Server | GPL-2.0 | Facts only — its `renderers/*.conf` files are the best open device-profile database |
 
 **BubbleUPnP is not a licensing risk.** It is proprietary, but it is also just
-another UPnP MediaRenderer on the LAN. StreamCast discovers it over SSDP and
+another UPnP MediaRenderer on the LAN. Castledge discovers it over SSDP and
 pushes to it with plain AVTransport SOAP. Implementing an open protocol
 carries no obligation. The only things to avoid are copying its UI, using its
 trademarks, and reverse-engineering its binary — none of which are necessary.
 
-**Consequence for StreamCast (ADR-012):** the core stays MIT, every dependency
+**Consequence for Castledge (ADR-012):** the core stays MIT, every dependency
 must be MIT/BSD/Apache-2.0/ISC, and copyleft projects are read for *protocol
 facts* only. That is a clean position, and it is also a differentiator: unlike
 `nullplayer`, the core can never be relicensed away from MIT.
@@ -91,7 +91,7 @@ old, macOS-26-only, un-notarised, and validated on one Hisense.
 
 Everyone else is "generic DLNA" with a device-report thread. Nobody publishes
 a maintained Samsung-9197 / LG-DMRplus profile set with documented quirks.
-StreamCast's `DEVICE-COMPATIBILITY.md` is that corpus, and it should keep
+Castledge's `DEVICE-COMPATIBILITY.md` is that corpus, and it should keep
 growing.
 
 ### 4.3 Prompt-aware transport sequencing
@@ -121,7 +121,7 @@ liability), no scraping (`castor`'s ToS exposure), no GPL contamination
 Home Assistant's `async_upnp_client` has a documented history of IPv6
 link-local breakage that silently rewrote working IPv4 devices to unusable
 IPv6 addresses. A project that **explicitly** handles IPv6 — or explicitly and
-loudly declines it — is differentiated. StreamCast declines it, on the record
+loudly declines it — is differentiated. Castledge declines it, on the record
 ([ADR-015](DECISIONS.md#adr-015-ipv4-only-for-discovery-and-media-urls)).
 
 ---
@@ -150,7 +150,7 @@ loudly declines it — is differentiated. StreamCast declines it, on the record
 | Web-video scraping | castor |
 | The reference DLNA server implementation | UMS, Kodi, VLC |
 
-StreamCast is a **sender**. It hands a file to a TV and controls it. Being
+Castledge is a **sender**. It hands a file to a TV and controls it. Being
 excellent at that narrow thing — and being excellent at the parts that are
 actually hard, namely protocol quirks, codec negotiation, and hardware
 transcoding — is the whole proposition.

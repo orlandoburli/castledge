@@ -1,4 +1,4 @@
-# StreamCast — Architecture Decision Records
+# Castledge — Architecture Decision Records
 
 Each ADR records a decision, its context, the alternatives considered, and the
 consequences. Decisions marked *Provisional* are expected to be revisited.
@@ -191,11 +191,11 @@ application — not an optional extra.
 
 The original reasoning was sound but addressed the wrong question. The
 competition was never Jellyfin: Jellyfin is a media server for a household
-with many clients and accounts. StreamCast is a *sender* that happens to
+with many clients and accounts. Castledge is a *sender* that happens to
 need a decent way to find and organise what it will send to a TV. Those are
-different jobs, and adding a catalog does not turn StreamCast into Jellyfin.
+different jobs, and adding a catalog does not turn Castledge into Jellyfin.
 
-**What does not change.** StreamCast remains:
+**What does not change.** Castledge remains:
 
 - A **local** library. It never streams remote content.
 - **Single-user.** No accounts, no per-user libraries, no sync.
@@ -222,7 +222,7 @@ the binary self-contained, makes the encoder interchangeable per platform
 Using an argument vector rather than a shell string removes command-injection
 and quoting hazards entirely.
 
-**Consequences.** `ffmpeg` must be installed separately. StreamCast detects it
+**Consequences.** `ffmpeg` must be installed separately. Castledge detects it
 at startup, reports a clear install hint if missing, and disables transcoding
 while leaving direct play fully functional. The pipeline must handle process
 cleanup carefully — kill the process group, reap it, and never leak a zombie.
@@ -288,7 +288,7 @@ users, mitigated by the `diagnose` command producing a paste-ready report.
 Optional, explicitly opt-in crash reports may be added later; they are off by
 default and never include file paths or media names.
 
-**Amendment (2026-12, after ADR-022 added the library layer).** StreamCast
+**Amendment (2026-12, after ADR-022 added the library layer).** Castledge
 now contacts TMDB and TVmaze to fetch metadata and artwork. This is **not**
 telemetry — it is the user requesting data from a public API for their own
 library — but it changes the outbound-traffic posture, so the boundary is
@@ -401,7 +401,7 @@ header. In practice, IPv6 in DLNA stacks is a recurring source of bugs.
 - **`dapple`**: "IPv4 only."
 - **`go2tv`**: "IPv6 description URLs are not used."
 
-**Decision.** StreamCast discovers and serves over **IPv4 only** in v1. The
+**Decision.** Castledge discovers and serves over **IPv4 only** in v1. The
 media server advertises an IPv4 literal. If a renderer's `LOCATION` yields an
 IPv6 address, it is parsed but the device is marked as needing manual entry
 rather than being silently half-supported.
@@ -485,11 +485,11 @@ protocol needs a different approach".
 
 **Consequences.**
 
-- StreamCast must bind UDP 1900 and join the multicast group **per local
+- Castledge must bind UDP 1900 and join the multicast group **per local
   interface**, and keep listening for the life of the process.
 - The socket-setup error must **never be swallowed**. The rclone `serve dlna`
   v1.76.0 regression (discovery silently dead on macOS while logging "Started
-  SSDP") is the cautionary example. StreamCast asserts at startup that it is
+  SSDP") is the cautionary example. Castledge asserts at startup that it is
   actually bound and joined.
 - Because NOTIFY is periodic rather than instant, a Samsung TV may take
   minutes to appear after power-on. The UI must show a "waiting for devices"
@@ -563,7 +563,7 @@ And host networking itself is not available by default:
 Docker Desktop 4.34+ added an opt-in "Enable host networking" setting, off by
 default and still not a full Linux-style host network namespace.
 
-**Decision.** StreamCast ships as a **native Windows executable** and is the
+**Decision.** Castledge ships as a **native Windows executable** and is the
 recommended deployment. Docker is supported for the media-serving and
 transcode components on **Linux** hosts (where `network_mode: host` works),
 but is not the recommended path on Windows.
@@ -586,7 +586,7 @@ advertised-IP bugs.
 - The advertised media URL must be the **host's** LAN address, never the
   container's bridge address. This is why `--host` exists.
 - Docker documentation is provided but marked as the secondary path.
-- A `streamcast doctor` command ships with the app to diagnose exactly these
+- A `castledge doctor` command ships with the app to diagnose exactly these
   conditions.
 
 **Revisit if:** Docker Desktop's host networking matures to be equivalent on
@@ -598,7 +598,7 @@ Windows, or a Windows-native multicast relay becomes practical.
 
 **Status:** Accepted.
 
-**Context.** StreamCast could be built for macOS first with Windows added
+**Context.** Castledge could be built for macOS first with Windows added
 later, or the reverse.
 
 **Decision.** Windows is the **primary** target. The ordering of the roadmap
@@ -622,7 +622,7 @@ designed in rather than patched in. Three Windows-specific issues are
 
 **Consequences.**
 
-- The setup experience includes a `streamcast doctor` preflight that checks
+- The setup experience includes a `castledge doctor` preflight that checks
   the SSDP service, the network profile, the firewall rule, and LAN
   reachability — the four things that actually break on Windows.
 - **No administrator privileges are required for normal operation.** The
@@ -678,7 +678,7 @@ TV-show information — cover images, descriptions, IMDb information.
 
 This is the primary user journey, not an optional extra.
 
-**Decision.** StreamCast now includes a library layer: scanning and
+**Decision.** Castledge now includes a library layer: scanning and
 classification, a local SQLite index, metadata matching against TMDB and
 TVmaze, artwork caching, collections, watch state, and full-text search.
 
@@ -687,7 +687,7 @@ people who already know what they want. A sender that shows you *your
 library*, with artwork and descriptions, is a product you open every day. The
 scoping argument in ADR-007 was sound but answered the wrong question: the
 competition is not Jellyfin. Jellyfin is a multi-user media server for a
-household with many clients; StreamCast is a single-user sender that needs a
+household with many clients; Castledge is a single-user sender that needs a
 good way to choose what to send to a TV. Those are different jobs.
 
 **Consequences.**
@@ -758,7 +758,7 @@ index is a requirement, and FTS5 is only available in SQLite.
   this so the fallback is a swap, not a rewrite.
 - Schema migrations are versioned and applied automatically at startup.
 - The database lives in the platform's app-data directory
-  (`%APPDATA%\StreamCast` on Windows) and is backed up by the user like any
+  (`%APPDATA%\Castledge` on Windows) and is backed up by the user like any
   other local data. It is a cache as well as an index: it can be deleted and
   rebuilt from the filesystem, though watch state would be lost.
 
@@ -902,7 +902,7 @@ requests — the same reason Jellyfin encodes it as a per-device-profile
 
 ---
 
-## ADR-027: StreamCast is a Media Server (DMS) as well as a Media Renderer client
+## ADR-027: Castledge is a Media Server (DMS) as well as a Media Renderer client
 
 **Status:** Accepted.
 
@@ -910,7 +910,7 @@ requests — the same reason Jellyfin encodes it as a per-device-profile
 publishes what is available and the TV picks from it, using its own remote and
 its own menus.
 
-**Decision.** StreamCast publishes a **UPnP Media Server (DMS)**: a
+**Decision.** Castledge publishes a **UPnP Media Server (DMS)**: a
 `ContentDirectory` service that the TV browses, alongside its existing role as
 a control point that pushes media to a renderer.
 
@@ -985,7 +985,7 @@ transcoding. They have no effect on subtitles a renderer draws.
    drawn by the TV. Fast, no re-encode, works on every device, and the track
    can usually be switched instantly.
 2. **On request: a styled live overlay.** When the user wants a specific
-   font, size, or colour, StreamCast composites the subtitle layer into the
+   font, size, or colour, Castledge composites the subtitle layer into the
    video itself, live, using the user's style settings, and serves the
    result as an ordinary video stream. The TV plays a plain video and has no
    idea the subtitles are there.

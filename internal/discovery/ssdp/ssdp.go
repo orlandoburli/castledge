@@ -280,7 +280,7 @@ func (l *Listener) sendSearch(ctx context.Context, st string) {
 		"MAN: \"ssdp:discover\"\r\n"+
 		"MX: %d\r\n"+
 		"ST: %s\r\n"+
-		"USER-AGENT: StreamCast/0.1 UPnP/1.0\r\n"+
+		"USER-AGENT: Castledge/0.1 UPnP/1.0\r\n"+
 		"\r\n", MulticastAddr, MulticastPort, mx, st)
 
 	dst := &net.UDPAddr{IP: net.ParseIP(MulticastAddr), Port: MulticastPort}

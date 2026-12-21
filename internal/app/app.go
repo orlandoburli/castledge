@@ -16,12 +16,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/streamcast/streamcast/internal/config"
-	"github.com/streamcast/streamcast/internal/discovery/description"
-	"github.com/streamcast/streamcast/internal/discovery/registry"
-	"github.com/streamcast/streamcast/internal/discovery/ssdp"
-	"github.com/streamcast/streamcast/internal/media"
-	"github.com/streamcast/streamcast/internal/protocol/dlna"
+	"github.com/orlandoburli/castledge/internal/config"
+	"github.com/orlandoburli/castledge/internal/discovery/description"
+	"github.com/orlandoburli/castledge/internal/discovery/registry"
+	"github.com/orlandoburli/castledge/internal/discovery/ssdp"
+	"github.com/orlandoburli/castledge/internal/media"
+	"github.com/orlandoburli/castledge/internal/protocol/dlna"
 )
 
 // Options configures an App.

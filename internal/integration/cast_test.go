@@ -13,9 +13,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/streamcast/streamcast/internal/media"
-	"github.com/streamcast/streamcast/internal/protocol/dlna"
-	"github.com/streamcast/streamcast/internal/testsim"
+	"github.com/orlandoburli/castledge/internal/media"
+	"github.com/orlandoburli/castledge/internal/protocol/dlna"
+	"github.com/orlandoburli/castledge/internal/testsim"
 )
 
 // The tests in this file drive the real DLNA client against the emulator

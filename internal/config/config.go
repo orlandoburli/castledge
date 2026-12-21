@@ -1,4 +1,4 @@
-// Package config loads StreamCast's configuration.
+// Package config loads Castledge's configuration.
 package config
 
 import (
@@ -57,15 +57,15 @@ func DefaultPath() string {
 	switch runtime.GOOS {
 	case "windows":
 		if appData := os.Getenv("APPDATA"); appData != "" {
-			return filepath.Join(appData, "StreamCast", "config.yaml")
+			return filepath.Join(appData, "Castledge", "config.yaml")
 		}
 	case "darwin":
 		if home, err := os.UserHomeDir(); err == nil {
-			return filepath.Join(home, "Library", "Application Support", "StreamCast", "config.yaml")
+			return filepath.Join(home, "Library", "Application Support", "Castledge", "config.yaml")
 		}
 	default:
 		if home, err := os.UserHomeDir(); err == nil {
-			return filepath.Join(home, ".config", "streamcast", "config.yaml")
+			return filepath.Join(home, ".config", "castledge", "config.yaml")
 		}
 	}
 	return "config.yaml"

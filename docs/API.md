@@ -1,34 +1,34 @@
-# StreamCast — API & Configuration
+# Castledge — API & Configuration
 
 ---
 
 ## 1. CLI
 
 ```
-streamcast [command] [flags]
+castledge [command] [flags]
 ```
 
 ### 1.1 Commands
 
 | Command | Purpose |
 |---|---|
-| `streamcast` (no args) | Start the service: discovery + web UI + local API |
-| `streamcast devices` | List discovered renderers |
-| `streamcast cast <file>` | Cast a file to a device |
-| `streamcast serve <dir>` | Serve a directory over HTTP (standalone mode) |
-| `streamcast status` | Show the active session's state |
-| `streamcast play` | Resume playback |
-| `streamcast pause` | Pause playback |
-| `streamcast stop` | Stop playback |
-| `streamcast seek <position>` | Seek to a position |
-| `streamcast volume <0-100>` | Set the renderer's volume |
-| `streamcast subtitles <file>` | List the subtitle tracks available for a file |
-| `streamcast mute` | Toggle mute |
-| `streamcast scan` | Run one discovery pass and print the raw results |
-| `streamcast diagnose <device>` | Dump everything known about a device |
-| `streamcast doctor` | **Preflight the local setup** — ffmpeg, encoders, network profile, SSDP service, firewall, LAN reachability |
-| `streamcast config` | Show the effective configuration |
-| `streamcast version` | Print version, build info, and detected capabilities |
+| `castledge` (no args) | Start the service: discovery + web UI + local API |
+| `castledge devices` | List discovered renderers |
+| `castledge cast <file>` | Cast a file to a device |
+| `castledge serve <dir>` | Serve a directory over HTTP (standalone mode) |
+| `castledge status` | Show the active session's state |
+| `castledge play` | Resume playback |
+| `castledge pause` | Pause playback |
+| `castledge stop` | Stop playback |
+| `castledge seek <position>` | Seek to a position |
+| `castledge volume <0-100>` | Set the renderer's volume |
+| `castledge subtitles <file>` | List the subtitle tracks available for a file |
+| `castledge mute` | Toggle mute |
+| `castledge scan` | Run one discovery pass and print the raw results |
+| `castledge diagnose <device>` | Dump everything known about a device |
+| `castledge doctor` | **Preflight the local setup** — ffmpeg, encoders, network profile, SSDP service, firewall, LAN reachability |
+| `castledge config` | Show the effective configuration |
+| `castledge version` | Print version, build info, and detected capabilities |
 
 ### 1.2 Global flags
 
@@ -48,14 +48,14 @@ streamcast [command] [flags]
 **List devices:**
 
 ```console
-$ streamcast devices
+$ castledge devices
 
 NAME              MODEL          ADDRESS        PROTOCOL   STATE
 [TV] Living Room  QN90B          192.168.1.50   dlna       idle
 [TV] Bedroom      OLED65C9PUA    192.168.1.51   dlna       idle
 Kitchen Display   Chromecast     192.168.1.60   cast       idle
 
-$ streamcast devices --json
+$ castledge devices --json
 {
   "devices": [
     {
@@ -77,7 +77,7 @@ $ streamcast devices --json
 **Cast a file:**
 
 ```console
-$ streamcast cast ~/Movies/Arrival.mkv --device "Living Room"
+$ castledge cast ~/Movies/Arrival.mkv --device "Living Room"
 
 ▶ Arrival.mkv → [TV] Living Room
 
@@ -93,38 +93,38 @@ $ streamcast cast ~/Movies/Arrival.mkv --device "Living Room"
 **Cast with an explicit transcode:**
 
 ```console
-$ streamcast cast ~/Movies/Arrival.mkv --device "Living Room" --force-transcode audio
+$ castledge cast ~/Movies/Arrival.mkv --device "Living Room" --force-transcode audio
 
    Mode:      Transcode (audio only)
    Reason:    Forced by --force-transcode.
 
-$ streamcast cast ~/Movies/Arrival.mkv --device "Living Room" --subtitles burn
+$ castledge cast ~/Movies/Arrival.mkv --device "Living Room" --subtitles burn
 
    Mode:      Transcode (video, subtitles burned)
    Reason:    Subtitles will be burned in.
 
-$ streamcast cast ~/Movies/Arrival.mkv --device "Living Room" --start 01:23:45
+$ castledge cast ~/Movies/Arrival.mkv --device "Living Room" --start 01:23:45
 ```
 
 **Control:**
 
 ```console
-$ streamcast pause
-$ streamcast play
-$ streamcast seek 90            # 90 seconds
-$ streamcast seek 1:30:00       # 1h30m
-$ streamcast seek +30           # relative
-$ streamcast seek -10
-$ streamcast volume 30
-$ streamcast stop
+$ castledge pause
+$ castledge play
+$ castledge seek 90            # 90 seconds
+$ castledge seek 1:30:00       # 1h30m
+$ castledge seek +30           # relative
+$ castledge seek -10
+$ castledge volume 30
+$ castledge stop
 ```
 
 **Diagnostics:**
 
 ```console
-$ streamcast diagnose "Living Room" --verbose
+$ castledge diagnose "Living Room" --verbose
 
-# StreamCast device report
+# Castledge device report
 # Generated 2026-12-20T21:20:11Z
 
 ## Identity
@@ -175,16 +175,16 @@ Please paste this into a GitHub issue. Add --verbose for the raw traffic.
 | 8 | Transcode failed |
 | 9 | Setup problem detected by `doctor` (firewall, SSDP service, network profile) |
 
-### 1.5 `streamcast doctor`
+### 1.5 `castledge doctor`
 
 A preflight that diagnoses the local environment. This is the command a user
 runs first when something does not work, and the command to paste into a bug
 report.
 
 ```
-$ streamcast doctor
+$ castledge doctor
 
-  StreamCast doctor — Windows
+  Castledge doctor — Windows
 
   [OK]   ffmpeg found: C:\ffmpeg\bin\ffmpeg.exe (ffmpeg 7.1.1)
   [OK]   ffprobe found
@@ -198,7 +198,7 @@ $ streamcast doctor
   [OK]   Media server port 19100 is reachable on 192.168.1.10
   [FAIL] Inbound firewall rule missing for TCP 19100.
          The TV will not be able to fetch the file. Run as Administrator:
-             New-NetFirewallRule -DisplayName "StreamCast Media" `
+             New-NetFirewallRule -DisplayName "Castledge Media" `
                -Direction Inbound -Protocol TCP -LocalPort 19100 `
                -Action Allow -Profile Private
   [OK]   3 devices discovered
@@ -229,13 +229,13 @@ one step.
 
 ### 1.6 Service mode
 
-On Windows, StreamCast can run as a Windows Service so it starts at boot
+On Windows, Castledge can run as a Windows Service so it starts at boot
 without a logged-in user.
 
 ```powershell
-streamcast.exe install-service
-streamcast.exe uninstall-service
-streamcast.exe run-service
+castledge.exe install-service
+castledge.exe uninstall-service
+castledge.exe run-service
 ```
 
 | Consideration | Detail |
@@ -421,7 +421,7 @@ Three panes:
 
 ```
 ┌──────────────────────────────────────────────────────────────┐
-│  StreamCast                                    ● 2 devices   │  header
+│  Castledge                                    ● 2 devices   │  header
 ├────────────┬─────────────────────────────┬───────────────────┤
 │  DEVICES   │          LIBRARY            │     NOW PLAYING   │
 │            │                             │                   │
@@ -475,9 +475,9 @@ Default locations:
 
 | Platform | Path |
 |---|---|
-| macOS | `~/Library/Application Support/StreamCast/config.yaml` |
-| Linux | `~/.config/streamcast/config.yaml` |
-| **Windows** | `%APPDATA%\StreamCast\config.yaml` (e.g. `C:\Users\<user>\AppData\Roaming\StreamCast\config.yaml`) |
+| macOS | `~/Library/Application Support/Castledge/config.yaml` |
+| Linux | `~/.config/castledge/config.yaml` |
+| **Windows** | `%APPDATA%\Castledge\config.yaml` (e.g. `C:\Users\<user>\AppData\Roaming\Castledge\config.yaml`) |
 
 > **Windows paths in YAML must be quoted.** YAML treats `\` as an escape
 > character, so an unquoted `D:\Movies` is read as `D:Movies`. Either quote
@@ -516,7 +516,7 @@ transcode:
   prefer_quality: false    # true = libx264/libx265 over hardware
   cache:
     enabled: true
-    dir: ~/.cache/streamcast
+    dir: ~/.cache/castledge
     max_size: 20GB
     cache_transcodes: true
 
@@ -583,7 +583,7 @@ transcode:
   enabled: true
   video_encoder: auto      # NVENC -> QSV -> AMF -> libx264
   cache:
-    dir: "C:/Users/<user>/AppData/Local/StreamCast/cache"
+    dir: "C:/Users/<user>/AppData/Local/Castledge/cache"
     max_size: 20GB
 
 ui:
@@ -615,7 +615,7 @@ CLI flag  >  environment variable  >  config file  >  built-in default
 ## 5. Media server API
 
 The media server is internal, but is documented because it is the contract
-between StreamCast and the TV.
+between Castledge and the TV.
 
 ### 5.1 URL shape
 
@@ -654,7 +654,7 @@ contentFeatures.dlna.org: DLNA.ORG_PN=AVC_MP4_BL_CIF15_AAC_520;DLNA.ORG_OP=01;DL
 Connection: close
 ```
 
-Plus `CaptionInfo.sec` when a subtitle is attached, and `Server: StreamCast/<version>`.
+Plus `CaptionInfo.sec` when a subtitle is attached, and `Server: Castledge/<version>`.
 
 ### 5.4 Range behaviour
 
