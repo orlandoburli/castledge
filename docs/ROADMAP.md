@@ -48,10 +48,11 @@ and can prove it with tests.
 - [x] `testsim` — **a Samsung TV emulator** modelling the 705 lock, the HEAD probe, and the approval prompt
 - [x] CLI: `devices`, `cast`, `status`, `play`, `pause`, `stop`, `seek`, `version`
 - [ ] `discovery/mdns` — `_googlecast._tcp` and `_airplay._tcp` browsers (Phase 6)
-- [ ] `discovery/ssdp` — **Windows**: detect the SSDP Discovery Service holding UDP 1900
+- [x] `discovery/ssdp` — **Windows**: `SO_REUSEADDR`, an explicit group membership, and the outbound interface set
+- [x] `cli/doctor` — preflight: ffmpeg, encoders, network profile, SSDP service, firewall rule, LAN reachability
+- [x] CI on macOS, Linux, and Windows, with a Windows cross-compile job
+- [x] A Windows binary, single file, no runtime
 - [ ] `platform/windows` — path handling (drive letters, UNC, reserved names), process kill + reap, file-sharing-violation detection
-- [ ] `cli/doctor` — preflight: ffmpeg, encoders, network profile, SSDP service, firewall rule, LAN reachability
-- [ ] CI on macOS, Linux, and Windows
 
 **Exit criteria — status:**
 
@@ -68,7 +69,9 @@ and can prove it with tests.
 - [ ] `streamcast doctor` identifies a missing firewall rule on a real Windows machine.
 - [ ] A 4 GB file is served without exceeding a bounded RSS, measured.
 - [ ] A file locked by another program produces a clear message on Windows.
-- [ ] A **real** Windows host runs the server and is found by a TV.
+- [ ] A **real** Windows host runs the server and is found by a TV. The binary
+      is built and on the machine; the SSDP and firewall behaviour there are
+      still unverified.
 
 **Notes.** The Samsung TV emulator in `internal/testsim` is what makes the
 integration tests possible in CI without hardware. It models the quirks that
