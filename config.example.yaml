@@ -1,0 +1,76 @@
+# Castledge configuration.
+#
+# Windows paths must be quoted, and forward slashes are safest: YAML treats a
+# backslash as an escape character, so "E:\Movies" is read as "E:Movies".
+
+media:
+  # The folders to serve. These are the media roots.
+  roots:
+    - "E:/Downloads/Downloads/Filmes"
+
+  # Patterns to skip during a scan.
+  exclude:
+    - "**/.*"
+    - "**/*.sample.*"
+
+network:
+  # The network interface to use. "auto" picks the one that owns the default
+  # route, which is the one the TV is most likely to reach.
+  interface: auto
+
+  # The address to put in the URLs the TV fetches. "auto" discovers it.
+  # Set it explicitly if the TV cannot reach the discovered address.
+  host: auto
+
+  # The media server and web UI port. The firewall rule must match this.
+  port: 19100
+
+  # How often to search for devices.
+  discovery_interval: 30s
+
+  # The SSDP MX value: how long a device may wait before answering a search.
+  ssdp_mx: 3
+
+transcode:
+  enabled: true
+
+  # auto prefers NVENC, then QSV, then AMF, then libx264.
+  video_encoder: auto
+  audio_encoder: auto
+
+  # 0 means no cap.
+  max_resolution: 0
+  max_bitrate: 0
+
+  cache:
+    enabled: true
+    dir: ""
+    max_size: 20GB
+
+subtitles:
+  # auto | sidecar | embed | burn | off
+  #
+  # "auto" delivers the subtitle the way the device handles best: a native
+  # track on Cast, a sidecar file or an embedded track on DLNA.
+  default: auto
+  languages: [en, pt, es]
+  offset: 0
+
+  burn:
+    # The font name, and optionally a font file for libass.
+    font: ""
+    font_file: ""
+    size: 24
+    outline: 2
+    margin_v: 60
+
+ui:
+  # Keep the web UI on this PC. Set to 0.0.0.0 to reach it from a phone.
+  bind: 127.0.0.1
+  lan_access: false
+
+log:
+  # debug | info | warn | error
+  level: info
+  # Empty means stderr only.
+  file: ""
