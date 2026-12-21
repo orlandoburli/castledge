@@ -156,13 +156,18 @@ func TestFormatDuration(t *testing.T) {
 // metadata.
 func TestEscapeXML(t *testing.T) {
 	got := escapeXML(`<a href="x">Tom & Jerry's</a>`)
-	// Go's xml.EscapeText emits numeric character references for the
-	// quote and apostrophe. That is valid XML and every renderer parses
-	// it, so the test checks for the numeric form rather than the named
-	// entities.
-	for _, want := range []string{"&lt;", "&gt;", "&amp;", "&#34;", "&#39;"} {
+	for _, want := range []string{"&lt;", "&gt;", "&amp;", "&quot;", "&apos;"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("escapeXML did not produce %s: %s", want, got)
+		}
+	}
+	// The numeric character references Go produces by default are valid
+	// XML, but Samsung's parser rejects them: a real Q80 answered
+	// "402 Invalid Args" for metadata escaped that way. The named
+	// entities must be used instead.
+	for _, unwanted := range []string{"&#34;", "&#39;"} {
+		if strings.Contains(got, unwanted) {
+			t.Errorf("escapeXML produced %s, which Samsung rejects: %s", unwanted, got)
 		}
 	}
 	// The escaped form must not contain a raw angle bracket.

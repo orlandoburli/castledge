@@ -142,6 +142,11 @@ wait.
 | **User-Agent sensitivity** | Some Samsung renderers branch on `User-Agent` (e.g. `SEC_HHP_[TV] UE88KS9810/1.0 UPnP/1.0`). | Send a neutral, honest User-Agent. Do not spoof. |
 | **Content-Length mis-parse** | Some firmware mis-parses very large 64-bit `Content-Length` values. | Prefer chunked encoding when the size is uncertain; never send a bogus length. |
 | **`CaptionInfo.sec`** | Samsung-specific header for sidecar subtitles. | Set it when a subtitle is attached. |
+| **Header casing is significant** | `contentFeatures.dlna.org` and `transferMode.dlna.org` must reach the wire **in that exact camelCase**. Go's `http.Header.Set` canonicalises to `Contentfeatures.dlna.org`, and Samsung ignores the header in that form. **Verified on a real Q80.** | Write those two headers directly into the header map, bypassing `Set`. |
+| **DIDL-Lite escaping** | Samsung's XML parser rejects the numeric character references `&#34;` / `&#39;` that Go's `xml.EscapeText` produces, answering `402 Invalid Args`. The named entities `&quot;` / `&apos;` are accepted. **Verified on a real Q80.** | Escape with named entities. |
+| **Description path** | The description document is served at the bare path `/dmr`, with no filename. | Always follow the `LOCATION` header; never assume `/description.xml`. |
+| **Control URL shape** | Control URLs are `/upnp/control/<ServiceName>1` — not `/dmr/<Service>/control`. | Always read them from the description document. |
+| **Fetch sequence** | The TV does: `HEAD` (probe, no `User-Agent`, no `Accept-Ranges` request header) → full `GET` → `HEAD` → `GET` with `Range: bytes=0-` → `GET` with `Range: bytes=<offset>-` at a 64 KiB granularity. | Serve `HEAD` and ranged `GET` promptly. A seek lands within one chunk of the target. |
 | **DLNA enabled by default** | On modern Tizen, DLNA ("Device Connect" / "AllShare") is on by default. | Nothing to do; document where to find the setting for older models. |
 | **Large `Content-Length` on a range response** | Observed on some models. | Use exact 64-bit arithmetic; never truncate. |
 
