@@ -36,7 +36,7 @@ func startApp(t *testing.T, emu *testsim.Emulator) *app.App {
 	t.Helper()
 
 	cfg := config.Default()
-	cfg.Port = 0
+	cfg.Network.Port = 0
 
 	a, err := app.New(app.Options{Config: cfg, Logger: appLogger()})
 	if err != nil {

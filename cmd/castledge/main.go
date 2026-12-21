@@ -53,6 +53,8 @@ func run(ctx context.Context, args []string) error {
 		return runSeek(ctx, args[1:])
 	case "doctor":
 		return runDoctor(ctx, args[1:])
+	case "scan":
+		return runScan(ctx, args[1:])
 	case "version":
 		printVersion()
 		return nil
@@ -187,7 +189,7 @@ func runServe(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	log := logger(cfg.LogLevel)
+	log := logger(cfg.Log.Level)
 
 	a, err := app.New(app.Options{Config: cfg, Logger: log})
 	if err != nil {
@@ -215,7 +217,7 @@ func runDevices(ctx context.Context, args []string) error {
 		return err
 	}
 	applyFlags(&cfg, fs)
-	log := logger(cfg.LogLevel)
+	log := logger(cfg.Log.Level)
 	if fs.bool("json") {
 		log = logger("error")
 	}
@@ -279,7 +281,7 @@ func runCast(ctx context.Context, args []string) error {
 		return err
 	}
 	applyFlags(&cfg, fs)
-	log := logger(cfg.LogLevel)
+	log := logger(cfg.Log.Level)
 
 	path := fs.arg(0)
 	if path == "" {
@@ -338,7 +340,7 @@ func runStatus(ctx context.Context, args []string) error {
 		return err
 	}
 	applyFlags(&cfg, fs)
-	log := logger(cfg.LogLevel)
+	log := logger(cfg.Log.Level)
 
 	a, err := app.New(app.Options{Config: cfg, Logger: log})
 	if err != nil {
@@ -369,7 +371,7 @@ func runTransport(ctx context.Context, args []string, action string) error {
 		return err
 	}
 	applyFlags(&cfg, fs)
-	log := logger(cfg.LogLevel)
+	log := logger(cfg.Log.Level)
 
 	a, err := app.New(app.Options{Config: cfg, Logger: log})
 	if err != nil {
@@ -411,7 +413,7 @@ func runSeek(ctx context.Context, args []string) error {
 		return err
 	}
 	applyFlags(&cfg, fs)
-	log := logger(cfg.LogLevel)
+	log := logger(cfg.Log.Level)
 
 	position := fs.arg(0)
 	if position == "" {
@@ -514,18 +516,18 @@ func loadConfig() (config.Config, error) {
 // but ignored is worse than a flag that is rejected.
 func applyFlags(cfg *config.Config, fs *flagSet) {
 	if v := fs.str("host", ""); v != "" {
-		cfg.Host = v
+		cfg.Network.Host = v
 	}
 	if v := fs.str("interface", ""); v != "" {
-		cfg.Interface = v
+		cfg.Network.Interface = v
 	}
 	if v := fs.str("port", ""); v != "" {
 		if p, err := strconv.Atoi(v); err == nil {
-			cfg.Port = p
+			cfg.Network.Port = p
 		}
 	}
 	if v := fs.str("log-level", ""); v != "" {
-		cfg.LogLevel = v
+		cfg.Log.Level = v
 	}
 	if v := fs.str("config", ""); v != "" {
 		if c, err := config.Load(v); err == nil {
@@ -568,6 +570,7 @@ Commands:
   play | pause | stop  Control playback
   seek <position>      Seek to a position (90, 1:30:00, +30)
   doctor               Check the local setup (ffmpeg, firewall, discovery)
+  scan <dir>           Scan a media folder and build the library index
   version              Print version information
 
 Flags:

@@ -42,6 +42,11 @@ type App struct {
 	httpAddr string
 	client   *http.Client
 	cancel   context.CancelFunc
+
+	// lib is the catalogue. It is nil when no data directory is
+	// configured, in which case the library endpoints report an empty
+	// catalogue rather than failing.
+	lib *libraryState
 }
 
 // New creates an app.
@@ -51,8 +56,8 @@ func New(opts Options) (*App, error) {
 		log = slog.Default()
 	}
 	cfg := opts.Config
-	if cfg.Port == 0 {
-		cfg.Port = 8080
+	if cfg.Network.Port == 0 {
+		cfg.Network.Port = 8080
 	}
 	return &App{
 		cfg:    cfg,
@@ -72,8 +77,9 @@ func (a *App) Start(ctx context.Context) error {
 	a.server = media.NewServer(a.media, a.log)
 	a.server.RegisterHandler(mux)
 	a.registerAPI(mux)
+	a.registerLibraryAPI(mux)
 
-	addr := fmt.Sprintf(":%d", a.cfg.Port)
+	addr := fmt.Sprintf(":%d", a.cfg.Network.Port)
 	actual, err := media.ListenAndServe(ctx, addr, mux, a.log)
 	if err != nil {
 		cancel()
@@ -82,7 +88,19 @@ func (a *App) Start(ctx context.Context) error {
 	a.httpAddr = actual
 	a.log.Info("media server listening", "address", actual)
 
-	a.ssdp = ssdp.NewListener(a.log, 30*time.Second, a.cfg.SSDPMX)
+	// The catalogue. A failure here is not fatal: the casting features
+	// do not depend on it, and the doctor reports the problem.
+	if dir := a.dataDir(); dir != "" {
+		lib, err := openLibrary(libraryPath(dir))
+		if err != nil {
+			a.log.Warn("could not open the library", "error", err)
+		} else {
+			a.lib = lib
+			a.log.Info("library opened", "path", libraryPath(dir))
+		}
+	}
+
+	a.ssdp = ssdp.NewListener(a.log, 30*time.Second, a.cfg.Network.SSDPMX)
 	a.ssdp.OnDevice(a.onDevice)
 	if err := a.ssdp.Start(ctx); err != nil {
 		// A discovery failure is not fatal: the user can still add a
@@ -100,6 +118,22 @@ func (a *App) Shutdown() {
 	if a.ssdp != nil {
 		a.ssdp.Stop()
 	}
+	if a.lib != nil {
+		_ = a.lib.close()
+	}
+}
+
+// dataDir returns where the application keeps its data, or "" when none is
+// configured.
+func (a *App) dataDir() string {
+	if a.cfg.Network.DataDir != "" {
+		return a.cfg.Network.DataDir
+	}
+	dir, err := os.UserConfigDir()
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(dir, "Castledge")
 }
 
 // Search waits for devices to be discovered.
@@ -287,8 +321,8 @@ func (a *App) WebURL() string {
 // It must be an address the TV can route to, so a loopback or a wildcard
 // address is never usable.
 func (a *App) advertisedHost() string {
-	if a.cfg.Host != "" && a.cfg.Host != "auto" {
-		return a.cfg.Host
+	if a.cfg.Network.Host != "" && a.cfg.Network.Host != "auto" {
+		return a.cfg.Network.Host
 	}
 	// The address of the interface that owns the default route is the
 	// one the TV is most likely to reach, because that is the interface

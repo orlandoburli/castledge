@@ -38,8 +38,8 @@ func (a *App) handleLibrary(w http.ResponseWriter, r *http.Request) {
 		methodNotAllowed(w, http.MethodGet)
 		return
 	}
-	roots := make([]map[string]any, 0, len(a.cfg.MediaRoots))
-	for _, root := range a.cfg.MediaRoots {
+	roots := make([]map[string]any, 0, len(a.cfg.Media.Roots))
+	for _, root := range a.cfg.Media.Roots {
 		roots = append(roots, map[string]any{"path": root})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"libraries": roots})
@@ -52,10 +52,10 @@ func (a *App) handleConfig(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"interface": a.cfg.Interface,
-		"host":      a.cfg.Host,
-		"port":      a.cfg.Port,
-		"logLevel":  a.cfg.LogLevel,
+		"interface": a.cfg.Network.Interface,
+		"host":      a.cfg.Network.Host,
+		"port":      a.cfg.Network.Port,
+		"logLevel":  a.cfg.Log.Level,
 	})
 }
 

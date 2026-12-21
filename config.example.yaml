@@ -31,6 +31,10 @@ network:
   # The SSDP MX value: how long a device may wait before answering a search.
   ssdp_mx: 3
 
+  # Where the catalogue database is kept. Empty means the platform's
+  # configuration directory.
+  data_dir: ""
+
 transcode:
   enabled: true
 
