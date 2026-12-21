@@ -50,15 +50,31 @@ jobs:
           go-version: '1.26'
           cache: true
 
-      - name: Build for Windows
+      - name: Build for every platform
         run: |
-          GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "-s -w" -o dist/castledge.exe ./cmd/castledge
-          GOOS=windows GOARCH=arm64 go build -trimpath -ldflags "-s -w" -o dist/castledge-arm64.exe ./cmd/castledge
+          for pair in windows/amd64 windows/arm64 darwin/arm64 darwin/amd64 linux/amd64 linux/arm64; do
+            GOOS="${pair%/*}"
+            GOARCH="${pair#*/}"
+            name="castledge"
+            if [ "$GOOS" = "windows" ]; then
+              name="$name.exe"
+            else
+              name="$name-$GOOS-$GOARCH"
+            fi
+            echo "building $pair"
+            GOOS="$GOOS" GOARCH="$GOARCH" go build -trimpath -ldflags "-s -w" \
+              -o "dist/$name" ./cmd/castledge
+          done
+          cp dist/castledge.exe dist/castledge-windows-amd64.zip 2>/dev/null || true
 
-      - name: Vet for Windows
+      - name: Vet for every platform
         run: |
-          GOOS=windows GOARCH=amd64 go vet ./...
-          GOOS=darwin  GOARCH=arm64 go vet ./...
+          for pair in windows/amd64 windows/arm64 darwin/arm64 darwin/amd64 linux/amd64 linux/arm64; do
+            GOOS="${pair%/*}"
+            GOARCH="${pair#*/}"
+            echo "vetting $pair"
+            GOOS="$GOOS" GOARCH="$GOARCH" go vet ./...
+          done
 
       - uses: actions/upload-artifact@v4
         with:
