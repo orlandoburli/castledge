@@ -143,6 +143,25 @@ ffmpeg -i input.srt output.vtt
 Windows-1252 are common. The converter detects the encoding, converts to
 UTF-8, and strips a BOM. The served subtitle is always UTF-8.
 
+**This is not hypothetical.** A real Portuguese subtitle from a real library
+was ISO-8859-1, containing `0 que vê?`. Served verbatim with a UTF-8
+charset, the TV renders `0 que vê?` — the accents are lost.
+
+The detection works like this:
+
+1. A UTF-8 BOM is definitive.
+2. Bytes that are valid UTF-8 are UTF-8.
+3. Bytes in the 0x80–0x9F range mean Windows-1252, whose printable
+   characters are typographic quotes and dashes.
+4. Everything else is Latin-1, which maps every byte.
+
+The conversion happens **once**, when the subtitle is registered, so the
+serving path is a plain byte copy. The file on disk is never modified.
+
+The result is converted to **WebVTT**, because that is the format Cast
+requires and it is universally understood. A `.srt` file is served as WebVTT
+with `Content-Type: text/vtt; charset=utf-8`.
+
 ---
 
 ## 3. Delivery by protocol
@@ -205,7 +224,32 @@ CaptionInfo.sec: ServiceName=Samsung;ServiceType=Sec;Name=English;Type=Subtitle
 Serving the subtitle URL correctly but omitting this header is the most
 common reason "the TV knows about the subtitle and ignores it".
 
-### 3.4 The critical detail: the HTTP request must look right
+### 3.4 What the real TV actually does
+
+Measured against a Samsung Q80 (`QN55Q80TAGXZD`) serving a real movie with a
+real sidecar subtitle:
+
+```
+GET  /m/<token>/<movie>              ua=""
+GET  /m/<token>/<subtitle>           ua=DLNA-Host
+GET  /m/<token>/<movie>  Range: bytes=0-
+GET  /m/<token>/<movie>  Range: bytes=92160-
+```
+
+Three things this settles:
+
+1. **The subtitle is fetched as a separate request**, with the User-Agent
+   `DLNA-Host`. It is not fetched as part of the media.
+2. **`SEC_` was not required.** The research said some Samsung firmware needs
+   a `SEC_` User-Agent on subtitle requests. This TV used `DLNA-Host` and the
+   subtitle was fetched successfully. The `SEC_` workaround is kept as a
+   fallback for other models, but it is not universally required.
+3. **The video is fetched in small ranges** — 2 KiB, 64 KiB, 96 KiB
+   granularity depending on the phase. A large file over a slow link stays in
+   `TRANSITIONING` for a while before it starts playing. That is the renderer's
+   behaviour, not a failure.
+
+### 3.5 The critical detail: the HTTP request must look right
 
 Jellyfin's DLNA plugin had a long-running bug where external SRT subtitles
 never appeared on Samsung TVs (2022–2023 models), even with the DIDL-Lite

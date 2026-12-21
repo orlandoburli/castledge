@@ -9,6 +9,9 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"os"
+	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -308,7 +311,15 @@ func defaultRouteIP() string {
 }
 
 // Cast plays a file on a device.
+//
+// When a subtitle file sits next to the media with the same base name, it
+// is offered to the device as well.
 func (a *App) Cast(ctx context.Context, deviceID, path string) error {
+	return a.CastWithSubtitle(ctx, deviceID, path, "")
+}
+
+// CastWithSubtitle plays a file, optionally with a named subtitle.
+func (a *App) CastWithSubtitle(ctx context.Context, deviceID, path, subtitlePath string) error {
 	dev, ok := a.reg.Get(deviceID)
 	if !ok {
 		return fmt.Errorf("unknown device %s", deviceID)
@@ -349,11 +360,42 @@ func (a *App) Cast(ctx context.Context, deviceID, path string) error {
 	}
 	mediaURL := fmt.Sprintf("%s/m/%s/%s", a.MediaBaseURL(), session.Token, resourceID)
 
+	// A sidecar subtitle, if one was given or can be found next to the
+	// media.
+	subPath := subtitlePath
+	if subPath == "" {
+		subPath = findSidecar(path)
+	}
+
+	var subtitleURL string
+	if subPath != "" {
+		subSrc, err := media.NewSubtitleSource(subPath)
+		if err != nil {
+			a.log.Warn("subtitle", "path", subPath, "error", err)
+		} else {
+			// Samsung's extension is included alongside the standard
+			// one, because different firmware generations honour
+			// different elements.
+			headers := map[string]string{
+				"CaptionInfo.sec": "ServiceName=Samsung;ServiceType=Sec;Name=" + subSrc.Format + ";Type=Subtitle",
+			}
+			subID, err := session.Register(subSrc, headers)
+			if err != nil {
+				a.log.Warn("register subtitle", "error", err)
+			} else {
+				subtitleURL = fmt.Sprintf("%s/m/%s/%s", a.MediaBaseURL(), session.Token, subID)
+			}
+		}
+	}
+
 	didl := dlna.BuildDIDL(dlna.DIDLOptions{
-		Title:       baseName(path),
-		URI:         mediaURL,
-		ContentType: src.Type,
-		SizeBytes:   src.Size,
+		Title:               baseName(path),
+		URI:                 mediaURL,
+		ContentType:         src.Type,
+		SizeBytes:           src.Size,
+		SubtitleURI:         subtitleURL,
+		SubtitleContentType: "text/srt",
+		Samsung:             subtitleURL != "",
 	})
 
 	result, err := client.Cast(ctx, dlna.CastRequest{
@@ -540,6 +582,38 @@ func splitHostPort(location string) (string, int) {
 // parseURL parses a URL.
 func parseURL(raw string) (*url.URL, error) {
 	return url.Parse(raw)
+}
+
+// sidecarExtensions are the subtitle formats looked for next to a media
+// file.
+var sidecarExtensions = []string{".srt", ".ass", ".ssa", ".vtt", ".sub", ".idx"}
+
+// findSidecar looks for a subtitle file next to the media.
+//
+// The match is on the base name with the extension replaced, which is the
+// convention every player uses. A language-tagged file such as
+// "film.en.srt" is preferred over a plain "film.srt".
+func findSidecar(mediaPath string) string {
+	base := strings.TrimSuffix(mediaPath, filepath.Ext(mediaPath))
+
+	// Prefer a language-tagged file.
+	for _, ext := range sidecarExtensions {
+		matches, err := filepath.Glob(base + ".*" + ext)
+		if err != nil || len(matches) == 0 {
+			continue
+		}
+		sort.Strings(matches)
+		return matches[0]
+	}
+
+	// Then an exact match.
+	for _, ext := range sidecarExtensions {
+		candidate := base + ext
+		if st, err := os.Stat(candidate); err == nil && !st.IsDir() {
+			return candidate
+		}
+	}
+	return ""
 }
 
 // baseName returns the file name without its directory.

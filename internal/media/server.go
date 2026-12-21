@@ -20,6 +20,11 @@ type Server struct {
 	// dlnaHeaders are added to every media response. Some renderers
 	// require them to decide whether they can play the resource.
 	dlnaHeaders map[string]string
+
+	// onRequest, when set, is called for every request. It is a
+	// diagnostic hook: watching what a renderer actually fetches is
+	// the only reliable way to understand its behaviour.
+	onRequest func(method, path, rangeHeader, userAgent string)
 }
 
 // NewServer returns a media server backed by the registry.
@@ -40,6 +45,15 @@ func NewServer(registry *Registry, log *slog.Logger) *Server {
 // such as contentFeatures.dlna.org.
 func (s *Server) SetDLNAHeaders(h map[string]string) {
 	s.dlnaHeaders = h
+}
+
+// OnRequest registers a callback invoked for every request.
+//
+// It exists because a renderer's real behaviour — which URLs it fetches,
+// in what order, with what Range headers — is the ground truth about
+// whether a cast will work, and none of it is in the specifications.
+func (s *Server) OnRequest(fn func(method, path, rangeHeader, userAgent string)) {
+	s.onRequest = fn
 }
 
 // RegisterHandler wires the media routes onto a mux.
@@ -63,6 +77,10 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Allow", "GET, HEAD, OPTIONS")
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
+	}
+
+	if s.onRequest != nil {
+		s.onRequest(r.Method, r.URL.Path, r.Header.Get("Range"), r.Header.Get("User-Agent"))
 	}
 
 	token, resourceID, ok := splitMediaPath(r.URL.Path)
