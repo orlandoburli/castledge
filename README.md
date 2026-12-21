@@ -47,12 +47,35 @@ See [`docs/ROADMAP.md`](docs/ROADMAP.md) for where things stand.
 
 ---
 
-## Quick start (Windows)
+## Install
 
-1. Download `streamcast.exe` from the releases.
+Download the latest release for your platform:
+
+| Platform | File |
+|---|---|
+| Windows (Intel/AMD) | `castledge.exe` |
+| Windows (ARM) | `castledge-arm64.exe` |
+| macOS (Apple silicon) | `castledge-darwin-arm64` |
+| macOS (Intel) | `castledge-darwin-amd64` |
+| Linux (x86-64) | `castledge-linux-amd64` |
+| Linux (ARM) | `castledge-linux-arm64` |
+
+FFmpeg is required for transcoding and metadata:
+
+```bash
+winget install Gyan.FFmpeg        # Windows
+brew install ffmpeg               # macOS
+sudo apt install ffmpeg           # Debian/Ubuntu
+```
+
+### Quick start (Windows)
+
+1. Download `castledge.exe` from the [releases](https://github.com/orlandoburli/castledge/releases).
 2. Install FFmpeg: `winget install Gyan.FFmpeg`
-3. Check the setup: `.\streamcast.exe doctor`
-4. Run it: `.\streamcast.exe --config config.yaml`
+3. Check the setup: `.\castledge.exe doctor` — it checks the firewall, the
+   discovery socket, and the network profile, and prints the fix for anything
+   wrong.
+4. Run it: `.\castledge.exe --config config.yaml`
 
 Full instructions in [`docs/WINDOWS.md`](docs/WINDOWS.md).
 
