@@ -1,0 +1,8 @@
+# Build output
+/dist/
+/streamcast
+/streamcast.exe
+
+# Local
+*.log
+.DS_Store

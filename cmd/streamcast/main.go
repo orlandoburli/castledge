@@ -51,6 +51,8 @@ func run(ctx context.Context, args []string) error {
 		return runTransport(ctx, args[1:], "stop")
 	case "seek":
 		return runSeek(ctx, args[1:])
+	case "doctor":
+		return runDoctor(ctx, args[1:])
 	case "version":
 		printVersion()
 		return nil
@@ -133,6 +135,45 @@ func logger(level string) *slog.Logger {
 		lvl = slog.LevelInfo
 	}
 	return slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: lvl}))
+}
+
+// runDoctor runs the preflight and exits non-zero if something is wrong.
+//
+// The exit code lets a script or a first-run wizard gate on the result.
+func runDoctor(ctx context.Context, args []string) error {
+	fs := parseFlags(args, map[string]bool{"json": true})
+	cfg, err := loadConfig()
+	if err != nil {
+		return err
+	}
+	applyFlags(&cfg, fs)
+
+	a, err := app.New(app.Options{Config: cfg, Logger: logger("warn")})
+	if err != nil {
+		return err
+	}
+	if err := a.Start(ctx); err != nil {
+		// A discovery failure is one of the things the doctor reports,
+		// so carry on rather than aborting.
+		_ = err
+	}
+	defer a.Shutdown()
+
+	report := a.Doctor(ctx)
+	if fs.bool("json") {
+		if err := printJSON(map[string]any{
+			"checks": report.Checks,
+			"ok":     report.OK(),
+		}); err != nil {
+			return err
+		}
+	} else {
+		fmt.Print(report.Format())
+	}
+	if report.Failures() > 0 {
+		os.Exit(9)
+	}
+	return nil
 }
 
 func runServe(ctx context.Context, args []string) error {
@@ -526,6 +567,7 @@ Commands:
   status               Show device states
   play | pause | stop  Control playback
   seek <position>      Seek to a position (90, 1:30:00, +30)
+  doctor               Check the local setup (ffmpeg, firewall, discovery)
   version              Print version information
 
 Flags:

@@ -17,6 +17,10 @@ import (
 // Discovery Service that binds UDP 1900 and drains the NOTIFY messages that
 // Samsung TVs depend on. Setting SO_REUSEADDR lets StreamCast's own socket
 // receive them too.
+//
+// The options must be set before bind, which the platforms require, so this
+// runs against the raw descriptor.
 func configureSocket(fd uintptr, localIP net.IP) error {
-	return syscall.SetsockoptInt(syscall.Socket(fd), syscall.SOL_SOCKET, syscall.SO_REUSEADDR, 1)
+	handle := syscall.Handle(fd)
+	return syscall.SetsockoptInt(handle, syscall.SOL_SOCKET, syscall.SO_REUSEADDR, 1)
 }

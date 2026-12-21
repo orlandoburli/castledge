@@ -170,11 +170,18 @@ func (l *Listener) listen(localAddr string) (*net.UDPConn, error) {
 	if err != nil {
 		return nil, fmt.Errorf("bind udp %s: %w", addr, err)
 	}
-	// Joining the group needs a per-interface socket. When the bind was
-	// to a specific address, the kernel joins on that interface.
-	if ip := net.ParseIP(localAddr); ip != nil && !ip.IsLoopback() {
+	ip := net.ParseIP(localAddr)
+	if ip != nil && !ip.IsLoopback() {
+		// Joining the group needs a per-interface socket. When the bind
+		// was to a specific address, the kernel joins on that interface.
 		if err := joinGroup(conn, ip); err != nil {
 			l.log.Warn("ssdp: could not join multicast group", "interface", localAddr, "error", err)
+		}
+		// Outgoing probes must leave through the same interface, or they
+		// go out of the default one — a VPN, a virtual adapter, a
+		// Docker bridge — and the TV never sees them.
+		if err := setMulticastOutbound(conn, ip); err != nil {
+			l.log.Warn("ssdp: could not set the multicast outbound interface", "interface", localAddr, "error", err)
 		}
 	}
 	return conn, nil
